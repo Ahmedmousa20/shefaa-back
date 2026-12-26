@@ -9,12 +9,14 @@ using Sehatak.Application.Modules.Auth;
 using Sehatak.Application.Modules.Branch;
 using Sehatak.Application.Modules.Dashboard;
 using Sehatak.Application.Modules.Doctor;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Lookup;
 using Sehatak.Application.Modules.PageConfig;
 using Sehatak.Application.Modules.Patient;
 using Sehatak.Application.Modules.Portfolio;
 using Sehatak.Application.Modules.Prescription;
 using Sehatak.Application.Modules.Referral;
+using Sehatak.Application.Modules.Setting;
 using Sehatak.Application.Modules.Slug;
 using Sehatak.Application.Modules.Subscription;
 using Sehatak.Application.Modules.Unit;
@@ -37,6 +39,8 @@ public static class DependencyInjection
 
         // ── Generic registrations ──
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
+        services.AddScoped<IAppointmentRepository, AppointmentRepository>();
+        services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // ── AutoMapper ──
@@ -61,6 +65,8 @@ public static class DependencyInjection
         services.AddScoped<IPageTextService, PageTextService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ISlugService, SlugService>();
+        services.AddScoped<IDoctorSettingService, DoctorSettingService>();
+        services.AddSingleton<IFileStorageService, FileStorageService>();
 
         // ── Lookup Services ──
         services.AddScoped<ICityService, CityService>();

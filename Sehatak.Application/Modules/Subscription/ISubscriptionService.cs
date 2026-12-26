@@ -1,3 +1,4 @@
+using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
@@ -7,8 +8,23 @@ namespace Sehatak.Application.Modules.Subscription;
 public interface ISubscriptionService : IGenericService<Core.Entities.Subscription, SubscriptionModel, BaseFilterParams>
 {
     Task<SubscriptionModel?> GetCurrentSubscriptionAsync(int doctorId);
-    Task UploadReceiptAsync(int doctorId, string receiptUrl);
-    Task<bool> CheckPlanLimitAsync(int doctorId, string limitType);
+    Task<IEnumerable<SubscriptionPlanModel>> GetPlansAsync();
+
+    /// <summary>Records what a receipt pays for and leaves it for the admin's review.</summary>
+    Task SubmitPaymentAsync(int doctorId, PaymentRequestModel request, string receiptPath);
+
+    /// <summary>Throws when the trial or the paid period is over.</summary>
+    Task EnsureActiveAsync(int doctorId);
+
+    /// <summary>Throws when the period is over or the plan has no room for one more.</summary>
+    Task EnsureWithinLimitAsync(int doctorId, PlanLimitType limitType);
+
     Task<SubscriptionModel> CreateTrialAsync(int doctorId);
     Task<PlanLimitsUsageModel?> GetPlanLimitsUsageAsync(int doctorId);
+}
+
+public static class PlanLock
+{
+    /// <summary>Lock name that keeps simultaneous requests from passing a limit together.</summary>
+    public static string For(int doctorId) => $"plan-limit:{doctorId}";
 }

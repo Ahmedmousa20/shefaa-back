@@ -1,0 +1,31 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Sehatak.Application.Modules.Setting;
+using Sehatak.Core.Models;
+using Sehatak.Core.Models.SharedModels.Response;
+
+namespace Sehatak.Api.Controllers.Modules.Setting;
+
+[ApiController]
+[Route("api/doctor-settings")]
+[Authorize]
+public class DoctorSettingController : ControllerBase
+{
+    private readonly IDoctorSettingService _service;
+
+    public DoctorSettingController(IDoctorSettingService service)
+    {
+        _service = service;
+    }
+
+    private int DoctorId => HttpContext.Items["DoctorId"] as int?
+        ?? throw new UnauthorizedAccessException("Doctor ID not found in token.");
+
+    [HttpGet("booking")]
+    public async Task<IActionResult> GetBooking() =>
+        Ok(ApiResponse<BookingSettingsModel>.Success(await _service.GetBookingSettingsAsync(DoctorId)));
+
+    [HttpPut("booking")]
+    public async Task<IActionResult> UpdateBooking([FromBody] BookingSettingsModel model) =>
+        Ok(ApiResponse<BookingSettingsModel>.Success(await _service.UpdateBookingSettingsAsync(DoctorId, model)));
+}

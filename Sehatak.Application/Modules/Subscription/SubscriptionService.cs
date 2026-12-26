@@ -1,7 +1,8 @@
 using AutoMapper;
-using Microsoft.EntityFrameworkCore;
 using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
+using Sehatak.Core.Common;
+using Sehatak.Core.Entities.Lookup;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
@@ -12,10 +13,13 @@ namespace Sehatak.Application.Modules.Subscription;
 
 public class SubscriptionService : GenericService<Core.Entities.Subscription, SubscriptionModel, IGenericRepository<Core.Entities.Subscription>, BaseFilterParams>, ISubscriptionService
 {
+    private const int TrialDays = 7;
+
     private readonly IGenericRepository<Core.Entities.Branch> _branchRepo;
     private readonly IGenericRepository<Core.Entities.Assistant> _assistantRepo;
     private readonly IGenericRepository<Core.Entities.WhatsAppMessage> _waMessageRepo;
     private readonly IGenericRepository<Core.Entities.Patient> _patientRepo;
+    private readonly IGenericRepository<SubscriptionPlanEntity> _planRepo;
 
     public SubscriptionService(
         IGenericRepository<Core.Entities.Subscription> repository,
@@ -23,6 +27,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         IGenericRepository<Core.Entities.Assistant> assistantRepo,
         IGenericRepository<Core.Entities.WhatsAppMessage> waMessageRepo,
         IGenericRepository<Core.Entities.Patient> patientRepo,
+        IGenericRepository<SubscriptionPlanEntity> planRepo,
         IMapper mapper)
         : base(repository, mapper)
     {
@@ -30,81 +35,69 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         _assistantRepo = assistantRepo;
         _waMessageRepo = waMessageRepo;
         _patientRepo = patientRepo;
+        _planRepo = planRepo;
     }
 
     public async Task<SubscriptionModel?> GetCurrentSubscriptionAsync(int doctorId)
     {
-        var subscription = await _repository
-            .FindByCondition(s => s.FkDoctorId == doctorId
-                && (s.Status == (int)SubscriptionStatus.Active
-                    || s.Status == (int)SubscriptionStatus.Trial
-                    || s.Status == (int)SubscriptionStatus.PendingReview))
-            .OrderByDescending(s => s.CreationDate)
-            .FirstOrDefaultAsync();
-
+        var subscription = await GetLatestAsync(doctorId);
         return subscription == null ? null : _mapper.Map<SubscriptionModel>(subscription);
     }
 
-    public async Task UploadReceiptAsync(int doctorId, string receiptUrl)
+    public async Task<IEnumerable<SubscriptionPlanModel>> GetPlansAsync()
     {
-        var subscription = await _repository
-            .FindByCondition(s => s.FkDoctorId == doctorId)
-            .OrderByDescending(s => s.CreationDate)
-            .FirstOrDefaultAsync()
+        var plans = await _planRepo.ListAsync(p => p.IsActive && p.Id != (int)SubscriptionPlan.Trial);
+        return _mapper.Map<IEnumerable<SubscriptionPlanModel>>(plans.OrderBy(p => p.SortOrder));
+    }
+
+    public async Task SubmitPaymentAsync(int doctorId, PaymentRequestModel request, string receiptPath)
+    {
+        var plan = (int)request.Plan!.Value;
+        if (request.Plan == SubscriptionPlan.Trial || !Enum.IsDefined(request.BillingCycle!.Value)
+            || !await _planRepo.AnyAsync(p => p.Id == plan && p.IsActive))
+            throw new BusinessValidationException("Choose a paid plan and a billing cycle.", "PLAN.INVALID_CHOICE");
+
+        var subscription = await GetLatestAsync(doctorId)
             ?? throw new NotFoundException($"No subscription found for doctor {doctorId}.");
 
-        subscription.ReceiptImageUrl = receiptUrl;
+        subscription.ReceiptImageUrl = receiptPath;
+        subscription.RequestedPlan = plan;
+        subscription.RequestedBillingCycle = (int)request.BillingCycle.Value;
+        subscription.PaymentMethod = request.PaymentMethod;
         subscription.Status = (int)SubscriptionStatus.PendingReview;
-        subscription.LastUpdateDate = DateTime.UtcNow;
 
         _repository.Update(subscription);
         await _repository.SaveChangesAsync();
     }
 
-    public async Task<bool> CheckPlanLimitAsync(int doctorId, string limitType)
+    public async Task EnsureActiveAsync(int doctorId)
     {
-        var subscription = await GetCurrentSubscriptionAsync(doctorId);
-        if (subscription == null) return false;
+        if (IsExpired(await GetLatestAsync(doctorId)))
+            throw new PlanLimitExceededException();
+    }
 
-        var plan = (SubscriptionPlan)subscription.Plan;
-        var effectivePlan = subscription.Status == (int)SubscriptionStatus.Trial
-            ? SubscriptionPlan.Trial
-            : plan;
+    public async Task EnsureWithinLimitAsync(int doctorId, PlanLimitType limitType)
+    {
+        var subscription = await GetLatestAsync(doctorId);
+        if (IsExpired(subscription))
+            throw new PlanLimitExceededException();
 
-        if (!PlanLimits.Plans.TryGetValue(effectivePlan, out var config))
-            return false;
-
-        return limitType.ToLower() switch
-        {
-            "branches" => await _branchRepo
-                .FindByCondition(b => b.FkDoctorId == doctorId && b.IsActive)
-                .CountAsync() < config.Branches,
-
-            "assistants" => await _assistantRepo
-                .FindByCondition(a => a.FkDoctorId == doctorId && a.IsActive)
-                .CountAsync() < config.Assistants,
-
-            "whatsapp" => await GetMonthlyWhatsAppCount(doctorId) < config.WhatsAppMessages,
-
-            "patients" => await _patientRepo
-                .FindByCondition(p => p.FkDoctorId == doctorId)
-                .CountAsync() < config.Patients,
-
-            _ => true
-        };
+        var limit = GetLimit(await GetPlanAsync(subscription!.Plan), limitType);
+        if (limit != null && await CountUsedAsync(doctorId, limitType) >= limit)
+            throw new PlanLimitExceededException(limitType.ToString(), limit.Value);
     }
 
     public async Task<SubscriptionModel> CreateTrialAsync(int doctorId)
     {
+        var now = DateTime.UtcNow;
         var trial = new Core.Entities.Subscription
         {
             FkDoctorId = doctorId,
             Plan = (int)SubscriptionPlan.Trial,
             BillingCycle = (int)BillingCycle.Monthly,
             Status = (int)SubscriptionStatus.Trial,
-            ActivatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(7),
-            CreationDate = DateTime.UtcNow
+            ActivatedAt = now,
+            ExpiresAt = now.AddDays(TrialDays)
         };
 
         await _repository.AddAsync(trial);
@@ -115,47 +108,64 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
 
     public async Task<PlanLimitsUsageModel?> GetPlanLimitsUsageAsync(int doctorId)
     {
-        var subscription = await GetCurrentSubscriptionAsync(doctorId);
+        var subscription = await GetLatestAsync(doctorId);
         if (subscription == null) return null;
 
-        var effectivePlan = subscription.Status == SubscriptionStatus.Trial
-            ? SubscriptionPlan.Trial
-            : subscription.Plan;
-        var config = PlanLimits.GetConfig(effectivePlan);
+        var plan = await GetPlanAsync(subscription.Plan);
 
-        static int? Limit(int value) => value == int.MaxValue ? null : value;
+        async Task<PlanLimitUsage> UsageAsync(PlanLimitType type) => new()
+        {
+            Used = await CountUsedAsync(doctorId, type),
+            Limit = GetLimit(plan, type)
+        };
 
         return new PlanLimitsUsageModel
         {
-            Plan = effectivePlan,
-            Branches = new PlanLimitUsage
-            {
-                Used = await _branchRepo.FindByCondition(b => b.FkDoctorId == doctorId && b.IsActive).CountAsync(),
-                Limit = Limit(config.Branches)
-            },
-            Assistants = new PlanLimitUsage
-            {
-                Used = await _assistantRepo.FindByCondition(a => a.FkDoctorId == doctorId && a.IsActive).CountAsync(),
-                Limit = Limit(config.Assistants)
-            },
-            Patients = new PlanLimitUsage
-            {
-                Used = await _patientRepo.FindByCondition(p => p.FkDoctorId == doctorId).CountAsync(),
-                Limit = Limit(config.Patients)
-            },
-            WhatsAppMessages = new PlanLimitUsage
-            {
-                Used = await GetMonthlyWhatsAppCount(doctorId),
-                Limit = Limit(config.WhatsAppMessages)
-            }
+            Plan = (SubscriptionPlan)subscription.Plan,
+            Status = (SubscriptionStatus)subscription.Status,
+            ExpiresAt = subscription.ExpiresAt,
+            IsExpired = IsExpired(subscription),
+            Branches = await UsageAsync(PlanLimitType.Branches),
+            Assistants = await UsageAsync(PlanLimitType.Assistants),
+            Patients = await UsageAsync(PlanLimitType.Patients),
+            WhatsAppMessages = await UsageAsync(PlanLimitType.WhatsAppMessages)
         };
     }
 
-    private async Task<int> GetMonthlyWhatsAppCount(int doctorId)
+    // ── Private helpers ──
+
+    private async Task<Core.Entities.Subscription?> GetLatestAsync(int doctorId) =>
+        (await _repository.ListAsync(s => s.FkDoctorId == doctorId && s.Status != (int)SubscriptionStatus.Cancelled))
+        .MaxBy(s => s.Id);
+
+    private async Task<SubscriptionPlanEntity> GetPlanAsync(int planId) =>
+        await _planRepo.GetByIdAsync(planId) ?? throw new NotFoundException("Subscription plan", planId);
+
+    private static bool IsExpired(Core.Entities.Subscription? subscription) =>
+        subscription == null
+        || subscription.Status == (int)SubscriptionStatus.Expired
+        || subscription.ExpiresAt <= DateTime.UtcNow;
+
+    private static int? GetLimit(SubscriptionPlanEntity plan, PlanLimitType type) => type switch
     {
-        var startOfMonth = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        return await _waMessageRepo
-            .FindByCondition(m => m.FkDoctorId == doctorId && m.CreationDate >= startOfMonth)
-            .CountAsync();
+        PlanLimitType.Branches => plan.BranchesLimit,
+        PlanLimitType.Assistants => plan.AssistantsLimit,
+        PlanLimitType.Patients => plan.PatientsLimit,
+        PlanLimitType.WhatsAppMessages => plan.WhatsAppMessagesLimit,
+        _ => throw new ArgumentOutOfRangeException(nameof(type))
+    };
+
+    private Task<int> CountUsedAsync(int doctorId, PlanLimitType type)
+    {
+        var monthStart = ClinicClock.MonthStartUtc;
+        return type switch
+        {
+            PlanLimitType.Branches => _branchRepo.CountAsync(b => b.FkDoctorId == doctorId && b.IsActive),
+            PlanLimitType.Assistants => _assistantRepo.CountAsync(a => a.FkDoctorId == doctorId && a.IsActive),
+            PlanLimitType.Patients => _patientRepo.CountAsync(p => p.FkDoctorId == doctorId),
+            // Only messages that really went out count
+            PlanLimitType.WhatsAppMessages => _waMessageRepo.CountAsync(m => m.FkDoctorId == doctorId && m.SentAt >= monthStart),
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
     }
 }

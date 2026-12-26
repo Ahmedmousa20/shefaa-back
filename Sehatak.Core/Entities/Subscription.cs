@@ -27,6 +27,13 @@ public class Subscription : TransactionEntityBase
     [Column("payment_method")]
     public string? PaymentMethod { get; set; } // instapay, vodafone_cash
 
+    /// <summary>What the uploaded receipt pays for. The current plan stays until the review.</summary>
+    [Column("requested_plan")]
+    public int? RequestedPlan { get; set; }
+
+    [Column("requested_billing_cycle")]
+    public int? RequestedBillingCycle { get; set; }
+
     [Column("activated_at")]
     public DateTime? ActivatedAt { get; set; }
 

@@ -1,25 +1,55 @@
 using AutoMapper;
 using Microsoft.EntityFrameworkCore;
+using Sehatak.Application.Common;
+using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
+using Sehatak.Application.Modules.Subscription;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Infrastructure.Repository;
+using Sehatak.Infrastructure.UnitOfWork;
 
 namespace Sehatak.Application.Modules.Branch;
 
 public class BranchService : GenericService<Core.Entities.Branch, BranchModel, IGenericRepository<Core.Entities.Branch>, BranchFilterParams>, IBranchService
 {
     private readonly IGenericRepository<WorkingDay> _workingDayRepo;
+    private readonly ISubscriptionService _subscriptionService;
+    private readonly IUnitOfWork _unitOfWork;
 
     public BranchService(
         IGenericRepository<Core.Entities.Branch> repository,
         IGenericRepository<WorkingDay> workingDayRepo,
+        ISubscriptionService subscriptionService,
+        IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
     {
         _workingDayRepo = workingDayRepo;
+        _subscriptionService = subscriptionService;
+        _unitOfWork = unitOfWork;
+    }
+
+    private static void Validate(BranchModel model)
+    {
+        if (string.IsNullOrWhiteSpace(model.Name))
+            throw new BusinessValidationException("Enter the branch name.", "BRANCH.NAME_REQUIRED");
+        if (model.ConsultationFee < 0 || model.FollowupFee < 0)
+            throw new BusinessValidationException("A fee can't be negative.", "BRANCH.INVALID_FEE");
+        if (model.ConsultationDuration is < 5 or > 240 || model.FollowupDuration is < 5 or > 240)
+            throw new BusinessValidationException("A visit takes 5 to 240 minutes.", "BRANCH.INVALID_DURATION");
+
+        foreach (var day in model.WorkingDays ?? [])
+        {
+            var inRange = day.FromTime >= TimeSpan.Zero && day.FromTime < TimeSpan.FromDays(1)
+                && day.ToTime >= TimeSpan.Zero && day.ToTime < TimeSpan.FromDays(1);
+            if (!Enum.IsDefined(day.DayOfWeek) || !inRange || (day.IsActive
+                && TimeSlotGenerator.StartMinute(TimeOnly.FromTimeSpan(day.FromTime))
+                    >= TimeSlotGenerator.EndMinute(TimeOnly.FromTimeSpan(day.ToTime))))
+                throw new BusinessValidationException("The end of a day must come after its start.", "BRANCH.INVALID_HOURS");
+        }
     }
 
     public async Task<IEnumerable<BranchModel>> GetByDoctorIdAsync(int doctorId)
@@ -36,7 +66,9 @@ public class BranchService : GenericService<Core.Entities.Branch, BranchModel, I
 
     public async Task<BranchModel> CreateWithWorkingDaysAsync(BranchModel model, int doctorId)
     {
+        Validate(model);
         var branch = _mapper.Map<Core.Entities.Branch>(model);
+        branch.IsActive = true;
         branch.FkDoctorId = doctorId;
 
         // Add working days
@@ -51,19 +83,27 @@ public class BranchService : GenericService<Core.Entities.Branch, BranchModel, I
             }).ToList();
         }
 
-        await _repository.AddAsync(branch);
-        await _repository.SaveChangesAsync();
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await _subscriptionService.EnsureWithinLimitAsync(doctorId, PlanLimitType.Branches);
+            await _repository.AddAsync(branch);
+            return await _repository.SaveChangesAsync();
+        }, PlanLock.For(doctorId));
 
         return _mapper.Map<BranchModel>(branch);
     }
 
     public async Task<BranchModel> UpdateWithWorkingDaysAsync(BranchModel model)
     {
+        Validate(model);
+
         var branch = await _repository
             .GetAll()
             .Include(b => b.WorkingDays)
             .FirstOrDefaultAsync(b => b.Id == model.Id)
             ?? throw new NotFoundException($"Branch {model.Id} not found.");
+
+        var isReactivated = !branch.IsActive && model.IsActive;
 
         // Update branch fields
         _mapper.Map(model, branch);
@@ -91,7 +131,12 @@ public class BranchService : GenericService<Core.Entities.Branch, BranchModel, I
             }
         }
 
-        await _repository.SaveChangesAsync();
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            if (isReactivated)
+                await _subscriptionService.EnsureWithinLimitAsync(branch.FkDoctorId, PlanLimitType.Branches);
+            return await _repository.SaveChangesAsync();
+        }, PlanLock.For(branch.FkDoctorId));
 
         return _mapper.Map<BranchModel>(branch);
     }

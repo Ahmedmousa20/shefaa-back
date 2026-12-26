@@ -30,6 +30,13 @@ public class MappingProfile : Profile
                 s.Services != null ? s.Services.OrderBy(sv => sv.SortOrder).Select(sv => sv.Name).ToList() : new List<string>()));
         CreateMap<DoctorModel, Doctor>()
             .ForMember(d => d.PasswordHash, opt => opt.Ignore())
+            // Set by sign-up, the admin or their own endpoints, never by a profile update
+            .ForMember(d => d.IsActive, opt => opt.Ignore())
+            .ForMember(d => d.TrialEndDate, opt => opt.Ignore())
+            .ForMember(d => d.Slug, opt => opt.Ignore())
+            .ForMember(d => d.Email, opt => opt.Ignore())
+            .ForMember(d => d.PhotoUrl, opt => opt.Ignore())
+            .ForMember(d => d.CreationDate, opt => opt.Ignore())
             .ForMember(d => d.Specialty, opt => opt.Ignore())
             .ForMember(d => d.Qualifications, opt => opt.Ignore())
             .ForMember(d => d.Services, opt => opt.Ignore());
@@ -51,6 +58,7 @@ public class MappingProfile : Profile
             .ForMember(d => d.ChronicDiseases, opt => opt.MapFrom(s =>
                 s.ChronicDiseases != null ? s.ChronicDiseases.Select(cd => cd.DiseaseName).ToList() : new List<string>()));
         CreateMap<PatientModel, Patient>()
+            .ForMember(d => d.PatientCode, opt => opt.Ignore())
             .ForMember(d => d.ChronicDiseases, opt => opt.Ignore())
             .ForMember(d => d.Doctor, opt => opt.Ignore());
 
@@ -83,7 +91,10 @@ public class MappingProfile : Profile
             .ForMember(d => d.Doctor, opt => opt.Ignore());
 
         // ── Subscription ──
-        CreateMap<Subscription, SubscriptionModel>().ReverseMap();
+        CreateMap<Subscription, SubscriptionModel>()
+            .ForMember(d => d.HasReceipt, opt => opt.MapFrom(s => s.ReceiptImageUrl != null));
+        CreateMap<SubscriptionModel, Subscription>();
+        CreateMap<SubscriptionPlanEntity, SubscriptionPlanModel>();
 
         // ── WhatsApp ──
         CreateMap<WhatsAppMessage, WhatsAppMessageModel>().ReverseMap()

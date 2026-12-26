@@ -21,7 +21,7 @@ public class RegisterModel
     [Required, EmailAddress, MaxLength(200)]
     public string Email { get; set; } = string.Empty;
 
-    [Required, MinLength(8)]
+    [Required, MinLength(8), MaxLength(72)]
     public string Password { get; set; } = string.Empty;
 
     public bool WhatsappOptIn { get; set; } = true;
@@ -35,10 +35,13 @@ public class RegisterModel
 
     public int? CityId { get; set; }
 
+    [Range(0, 80)]
     public int YearsOfExperience { get; set; }
 
+    [Range(0, 1000000)]
     public decimal ConsultationFee { get; set; }
 
+    [Range(0, 1000000)]
     public decimal FollowupFee { get; set; }
 
     public List<RegisterWorkingDayModel>? WorkingDays { get; set; }

@@ -72,6 +72,9 @@ public class GenericService<TEntity, TDto, TRepository, TFilter> : IGenericServi
     public virtual async Task<PaginatedResult<TDto>> GetAllWithPagingAsync(
         PagingAndSortingParams pagingParams, TFilter? filter = null)
     {
+        pagingParams.PageNumber = Math.Max(pagingParams.PageNumber, 1);
+        pagingParams.PageSize = Math.Clamp(pagingParams.PageSize, 1, 200);
+
         var query = _repository.GetAll();
 
         if (filter != null)

@@ -1,18 +1,23 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
+using Sehatak.Api.Filters;
 using Sehatak.Api.Middlewares;
 using Sehatak.Application.DependencyInjection;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.Models.SharedModels.Response;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Local secrets (git-ignored). See appsettings.Local.example.json
 if (builder.Environment.IsDevelopment())
-    builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
+    builder.Configuration
+        .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
+        .AddEnvironmentVariables() // again, so they still win over the file
+        .AddCommandLine(args);
 
 // ── JSON Serialization ──
 builder.Services.AddControllers()
@@ -69,7 +74,9 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 // ── JWT Authentication ──
-var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("JWT Key must be configured.");
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+    throw new InvalidOperationException("Set Jwt:Key to 32 characters or more. See appsettings.Local.example.json.");
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -88,20 +95,33 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
         ClockSkew = TimeSpan.Zero
     };
+    // The same error shape as every other response, instead of an empty body
+    options.Events = new JwtBearerEvents
+    {
+        OnChallenge = context =>
+        {
+            context.HandleResponse();
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return context.Response.WriteAsJsonAsync(ApiResponse<object>.Fail("AUTH.UNAUTHORIZED", "Sign in first."));
+        },
+        OnForbidden = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return context.Response.WriteAsJsonAsync(ApiResponse<object>.Fail("AUTH.FORBIDDEN", "You can't do this."));
+        }
+    };
 });
 
 builder.Services.AddAuthorization();
 
-// ── Rate limiting (slows down password guessing on the admin login) ──
+// ── Rate limiting ──
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = async (context, cancellationToken) =>
         await context.HttpContext.Response.WriteAsJsonAsync(
             ApiResponse<object>.Fail("AUTH.TOO_MANY_ATTEMPTS", "Too many attempts. Try again in a minute."), cancellationToken);
-    options.AddPolicy("admin-login", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    RateLimitPolicies.AddPolicies(options);
 });
 
 // ── CORS ──
@@ -121,6 +141,12 @@ builder.Services.AddCors(options =>
 // ── HttpContextAccessor (for audit tracking in DbContext) ──
 builder.Services.AddHttpContextAccessor();
 
+// ── Uploaded files: receipts stay outside wwwroot, so no URL reaches them ──
+var publicUploads = Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "uploads");
+Directory.CreateDirectory(publicUploads);
+builder.Services.AddSingleton(new FileStorageOptions(
+    publicUploads, Path.Combine(builder.Environment.ContentRootPath, "private-uploads")));
+
 // ── Register all Sehatak services (DB, repos, services, AutoMapper) ──
 builder.Services.AddSehatakServices(builder.Configuration);
 
@@ -136,16 +162,20 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseStaticFiles(); // For uploaded files in wwwroot/uploads
 app.UseCors("AllowFrontend");
+app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(publicUploads),
+    RequestPath = "/uploads",
+    OnPrepareResponse = context => context.Context.Response.Headers.XContentTypeOptions = "nosniff"
+});
 app.UseHttpsRedirection();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Custom middlewares
 app.UseMiddleware<TenantResolutionMiddleware>();
-app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
 
 app.MapControllers();
 

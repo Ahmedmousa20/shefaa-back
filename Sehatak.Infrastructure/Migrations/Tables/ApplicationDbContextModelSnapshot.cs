@@ -53,6 +53,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("creation_user_id");
 
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_minutes");
+
                     b.Property<decimal?>("FeeAmount")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
@@ -98,6 +102,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("queue_number");
 
+                    b.Property<bool>("ReservesSlot")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reserves_slot");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
@@ -120,6 +128,11 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     b.HasIndex("FkDoctorId", "AppointmentDate")
                         .HasDatabaseName("ix_appointments_fk_doctor_id_appointment_date");
+
+                    b.HasIndex("FkBranchId", "AppointmentDate", "TimeSlot")
+                        .IsUnique()
+                        .HasDatabaseName("ux_appointments_reserved_slot")
+                        .HasFilter("reserves_slot AND status NOT IN (5, 6)");
 
                     b.ToTable("appointments", (string)null);
                 });
@@ -623,6 +636,114 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("specialties", "lookup");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.Lookup.SubscriptionPlanEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("AssistantsLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("assistants_limit");
+
+                    b.Property<int?>("BranchesLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("branches_limit");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<int?>("PatientsLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("patients_limit");
+
+                    b.Property<decimal?>("PriceAnnual")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price_annual");
+
+                    b.Property<decimal>("PriceMonthly")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price_monthly");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<int?>("WhatsAppMessagesLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("whatsapp_messages_limit");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("subscription_plans", "lookup");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 0,
+                            AssistantsLimit = 0,
+                            BranchesLimit = 1,
+                            IsActive = true,
+                            Name = "Trial",
+                            NameAr = "تجربة مجانية",
+                            PatientsLimit = 30,
+                            PriceMonthly = 0m,
+                            SortOrder = 0,
+                            WhatsAppMessagesLimit = 50
+                        },
+                        new
+                        {
+                            Id = 1,
+                            AssistantsLimit = 1,
+                            BranchesLimit = 1,
+                            IsActive = true,
+                            Name = "Starter",
+                            NameAr = "ستارتر",
+                            PriceMonthly = 499m,
+                            SortOrder = 1,
+                            WhatsAppMessagesLimit = 300
+                        },
+                        new
+                        {
+                            Id = 2,
+                            AssistantsLimit = 3,
+                            BranchesLimit = 3,
+                            IsActive = true,
+                            Name = "Pro",
+                            NameAr = "برو",
+                            PriceMonthly = 999m,
+                            SortOrder = 2,
+                            WhatsAppMessagesLimit = 1500
+                        },
+                        new
+                        {
+                            Id = 3,
+                            AssistantsLimit = 15,
+                            BranchesLimit = 10,
+                            IsActive = true,
+                            Name = "Clinic",
+                            NameAr = "كلينيك",
+                            PriceMonthly = 2499m,
+                            SortOrder = 3,
+                            WhatsAppMessagesLimit = 6000
+                        });
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.PageSection", b =>
                 {
                     b.Property<int>("Id")
@@ -962,6 +1083,56 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("referrals");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.RefreshToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int?>("FkAssistantId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_assistant_id");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkAssistantId")
+                        .HasDatabaseName("ix_refresh_tokens_fk_assistant_id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_refresh_tokens_fk_doctor_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_refresh_tokens_token_hash");
+
+                    b.ToTable("refresh_tokens", (string)null);
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Subscription", b =>
                 {
                     b.Property<int>("Id")
@@ -1022,6 +1193,14 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("receipt_image_url");
+
+                    b.Property<int?>("RequestedBillingCycle")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_billing_cycle");
+
+                    b.Property<int?>("RequestedPlan")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_plan");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer")
@@ -1448,6 +1627,26 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_referrals_doctors_fk_referrer_doctor_id");
+
+                    b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Assistant", "Assistant")
+                        .WithMany()
+                        .HasForeignKey("FkAssistantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_refresh_tokens_assistants_fk_assistant_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_refresh_tokens_doctors_fk_doctor_id");
+
+                    b.Navigation("Assistant");
 
                     b.Navigation("Doctor");
                 });

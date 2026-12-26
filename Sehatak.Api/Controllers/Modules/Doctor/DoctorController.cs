@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Sehatak.Api.Controllers.GenericBase;
 using Sehatak.Application.Modules.Doctor;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -10,11 +11,15 @@ namespace Sehatak.Api.Controllers.Modules.Doctor;
 [Route("api/doctors")]
 public class DoctorController : GenericBaseController<Core.Entities.Doctor, DoctorModel, IDoctorService, DoctorFilterParams>
 {
-    private readonly IDoctorService _doctorService;
+    private static readonly ImageRules PhotoRules = new(4 * 1024 * 1024, AllowWebP: true, IsPrivate: false);
 
-    public DoctorController(IDoctorService service) : base(service)
+    private readonly IDoctorService _doctorService;
+    private readonly IFileStorageService _fileStorage;
+
+    public DoctorController(IDoctorService service, IFileStorageService fileStorage) : base(service)
     {
         _doctorService = service;
+        _fileStorage = fileStorage;
     }
 
     [HttpGet("qualifications")]
@@ -48,28 +53,16 @@ public class DoctorController : GenericBaseController<Core.Entities.Doctor, Doct
     [HttpPut("photo")]
     public async Task<IActionResult> UpdatePhoto(IFormFile file)
     {
-        if (file == null || file.Length == 0)
-            return BadRequest(ApiResponse<string>.Fail("COMMON.FILE_REQUIRED", "Photo file is required."));
-
-        if (file.Length > 4 * 1024 * 1024)
-            return BadRequest(ApiResponse<string>.Fail("COMMON.FILE_TOO_LARGE", "Photo must be under 4 MB."));
-
-        var allowedTypes = new[] { "image/jpeg", "image/png", "image/webp" };
-        if (!allowedTypes.Contains(file.ContentType))
-            return BadRequest(ApiResponse<string>.Fail("COMMON.INVALID_FILE_TYPE", "Only JPG, PNG, and WebP are allowed."));
-
-        var fileName = $"doctors/{GetDoctorId()}/{Guid.NewGuid()}{Path.GetExtension(file.FileName)}";
-        var uploadsPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads");
-        var filePath = Path.Combine(uploadsPath, fileName);
-
-        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-
-        using var stream = new FileStream(filePath, FileMode.Create);
-        await file.CopyToAsync(stream);
-
-        var photoUrl = $"/uploads/{fileName}";
+        await using var content = file.OpenReadStream();
+        var photoUrl = await _fileStorage.SaveImageAsync(content, $"doctors/{GetDoctorId()}", PhotoRules);
         await _doctorService.UpdateProfilePhotoAsync(GetDoctorId(), photoUrl);
-
         return Ok(ApiResponse<string>.Success(photoUrl));
     }
+
+    // Accounts are created by the sign-up and closed by the platform admin.
+    [HttpPost]
+    public override Task<IActionResult> Post([FromBody] DoctorModel dto) => Task.FromResult<IActionResult>(Forbid());
+
+    [HttpDelete("{id}")]
+    public override Task<IActionResult> Delete(int id) => Task.FromResult<IActionResult>(Forbid());
 }

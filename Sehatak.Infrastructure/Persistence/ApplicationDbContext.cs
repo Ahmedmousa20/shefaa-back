@@ -25,6 +25,8 @@ public class ApplicationDbContext(
 
     #endregion
 
+    public DbSet<SubscriptionPlanEntity> SubscriptionPlans => Set<SubscriptionPlanEntity>();
+
     #region Doctor
 
     public DbSet<Doctor> Doctors => Set<Doctor>();
@@ -60,6 +62,7 @@ public class ApplicationDbContext(
 
     public DbSet<Assistant> Assistants => Set<Assistant>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     #endregion
 
@@ -97,6 +100,8 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new PageSectionConfiguration());
         modelBuilder.ApplyConfiguration(new PageTextConfiguration());
         modelBuilder.ApplyConfiguration(new DoctorSettingConfiguration());
+        modelBuilder.ApplyConfiguration(new RefreshTokenConfiguration());
+        modelBuilder.ApplyConfiguration(new SubscriptionPlanConfiguration());
 
         // Lookup schema
         modelBuilder.Entity<Specialty>().ToTable("specialties", "lookup");
@@ -166,6 +171,7 @@ public class ApplicationDbContext(
         modelBuilder.Entity<Prescription>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<Assistant>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<Subscription>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<RefreshToken>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<WhatsAppMessage>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PortfolioItem>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PageSection>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);

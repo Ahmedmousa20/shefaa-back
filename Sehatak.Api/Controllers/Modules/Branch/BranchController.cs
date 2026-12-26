@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Sehatak.Api.Controllers.GenericBase;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Branch;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
@@ -17,6 +18,8 @@ public class BranchController : GenericBaseController<Core.Entities.Branch, Bran
         _branchService = service;
     }
 
+    // Assistants need the branches to book, but can't change them
+    [AssistantAllowed]
     [HttpGet]
     public override async Task<IActionResult> GetAll()
     {

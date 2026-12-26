@@ -10,8 +10,14 @@ public interface IAppointmentService : IGenericService<Core.Entities.Appointment
     Task<Dictionary<string, List<AppointmentModel>>> GetTodayQueueAsync(int doctorId);
     Task<WaitingScreenModel> GetWaitingScreenDataAsync(int doctorId);
     Task<AppointmentModel> TransitionStatusAsync(int appointmentId, AppointmentStatus newStatus);
-    Task<List<string>> GetAvailableSlotsAsync(int branchId, DateOnly date);
-    Task<AppointmentModel> CreateBookingAsync(AppointmentModel model, int doctorId);
+    Task SetUrgentAsync(int appointmentId, bool isUrgent);
+    Task CollectFeeAsync(int appointmentId);
+
+    /// <summary>Free start times ("05:20 PM") of a branch. Online patients are also held to the booking window.</summary>
+    Task<List<string>> GetAvailableSlotsAsync(int branchId, DateOnly date, VisitType visitType, int doctorId, bool isOnline);
+
+    /// <summary>Books from the public page (isOnline) or from the clinic's dashboard.</summary>
+    Task<AppointmentModel> CreateBookingAsync(AppointmentModel model, int doctorId, bool isOnline);
 }
 
 public class WaitingScreenModel

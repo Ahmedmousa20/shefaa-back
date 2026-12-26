@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Auth;
 using Sehatak.Core.Models.Auth;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -20,6 +21,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("register")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> Register([FromBody] RegisterModel model)
     {
         var result = await _authService.RegisterAsync(model);
@@ -28,6 +30,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> Login([FromBody] LoginModel model)
     {
         var result = await _authService.LoginAsync(model);
@@ -36,6 +39,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login-assistant")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> LoginAssistant([FromBody] LoginModel model)
     {
         var result = await _authService.LoginAssistantAsync(model);
@@ -44,7 +48,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login-admin")]
     [AllowAnonymous]
-    [EnableRateLimiting("admin-login")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public IActionResult LoginAdmin([FromBody] LoginModel model)
     {
         return Ok(_authService.LoginAdmin(model));
@@ -52,14 +56,25 @@ public class AuthController : ControllerBase
 
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> RefreshToken([FromBody] RefreshTokenRequest request)
     {
-        var result = await _authService.RefreshTokenAsync(request.Token, request.RefreshToken);
-        return Ok(result);
+        var result = await _authService.RefreshTokenAsync(request.RefreshToken);
+        return Ok(ApiResponse<TokenModel>.Success(result));
+    }
+
+    [HttpPost("logout")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    public async Task<IActionResult> Logout([FromBody] RefreshTokenRequest request)
+    {
+        await _authService.LogoutAsync(request.RefreshToken);
+        return Ok(ApiResponse<bool>.Success(true));
     }
 
     [HttpGet("check-slug/{slug}")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.PublicRead)]
     public async Task<IActionResult> CheckSlugAvailability(string slug)
     {
         var isAvailable = await _authService.IsSlugAvailableAsync(slug);
@@ -69,6 +84,5 @@ public class AuthController : ControllerBase
 
 public class RefreshTokenRequest
 {
-    public string Token { get; set; } = null!;
     public string RefreshToken { get; set; } = null!;
 }

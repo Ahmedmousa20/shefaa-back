@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sehatak.Application.Modules.Admin;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.Enums;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models.Admin;
@@ -14,10 +15,12 @@ namespace Sehatak.Api.Controllers.Admin;
 public class AdminSubscriptionController : ControllerBase
 {
     private readonly IAdminService _adminService;
+    private readonly IFileStorageService _fileStorage;
 
-    public AdminSubscriptionController(IAdminService adminService)
+    public AdminSubscriptionController(IAdminService adminService, IFileStorageService fileStorage)
     {
         _adminService = adminService;
+        _fileStorage = fileStorage;
     }
 
     [HttpPost("GetWithPaging")]
@@ -45,13 +48,10 @@ public class AdminSubscriptionController : ControllerBase
     [HttpGet("{id}/receipt")]
     public async Task<IActionResult> GetReceipt(int id)
     {
-        var receiptUrl = await _adminService.GetReceiptUrlAsync(id);
-        if (string.IsNullOrEmpty(receiptUrl)) return NotFound();
+        var path = await _adminService.GetReceiptUrlAsync(id);
+        if (string.IsNullOrEmpty(path)) return NotFound();
 
-        var filePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", receiptUrl.TrimStart('/'));
-        if (!System.IO.File.Exists(filePath)) return NotFound();
-
-        var isPng = Path.GetExtension(filePath).Equals(".png", StringComparison.OrdinalIgnoreCase);
-        return PhysicalFile(filePath, isPng ? "image/png" : "image/jpeg");
+        var receipt = _fileStorage.OpenPrivate(path);
+        return receipt == null ? NotFound() : File(receipt.Content, receipt.ContentType);
     }
 }

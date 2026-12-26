@@ -1,236 +1,392 @@
+using System.Globalization;
 using AutoMapper;
-using Microsoft.EntityFrameworkCore;
+using Sehatak.Application.Common;
 using Sehatak.Application.Generic;
 using Sehatak.Application.Modules.Patient;
+using Sehatak.Application.Modules.Setting;
+using Sehatak.Application.Modules.Subscription;
+using Sehatak.Core.Common;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
+using Sehatak.Core.Models.SharedModels.Response;
 using Sehatak.Infrastructure.Repository;
+using Sehatak.Infrastructure.UnitOfWork;
 
 namespace Sehatak.Application.Modules.Appointment;
 
-public class AppointmentService : GenericService<Core.Entities.Appointment, AppointmentModel, IGenericRepository<Core.Entities.Appointment>, AppointmentFilterParams>, IAppointmentService
+public class AppointmentService : GenericService<Core.Entities.Appointment, AppointmentModel, IAppointmentRepository, AppointmentFilterParams>, IAppointmentService
 {
+    private const int MaxClinicBookingDays = 365;
+
+    private static readonly Dictionary<AppointmentStatus, AppointmentStatus[]> ValidTransitions = new()
+    {
+        [AppointmentStatus.Pending] = [AppointmentStatus.Confirmed, AppointmentStatus.Cancelled],
+        [AppointmentStatus.Confirmed] = [AppointmentStatus.CheckedIn, AppointmentStatus.Cancelled, AppointmentStatus.NoShow],
+        [AppointmentStatus.CheckedIn] = [AppointmentStatus.WithDoctor, AppointmentStatus.Cancelled, AppointmentStatus.NoShow],
+        [AppointmentStatus.WithDoctor] = [AppointmentStatus.Completed],
+    };
+
     private readonly IGenericRepository<Core.Entities.Branch> _branchRepo;
     private readonly IGenericRepository<WorkingDay> _workingDayRepo;
+    private readonly IGenericRepository<Core.Entities.Doctor> _doctorRepo;
     private readonly IPatientService _patientService;
+    private readonly ISubscriptionService _subscriptionService;
+    private readonly IDoctorSettingService _settingService;
+    private readonly IUnitOfWork _unitOfWork;
 
     public AppointmentService(
-        IGenericRepository<Core.Entities.Appointment> repository,
+        IAppointmentRepository repository,
         IGenericRepository<Core.Entities.Branch> branchRepo,
         IGenericRepository<WorkingDay> workingDayRepo,
+        IGenericRepository<Core.Entities.Doctor> doctorRepo,
         IPatientService patientService,
+        ISubscriptionService subscriptionService,
+        IDoctorSettingService settingService,
+        IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
     {
         _branchRepo = branchRepo;
         _workingDayRepo = workingDayRepo;
+        _doctorRepo = doctorRepo;
         _patientService = patientService;
+        _subscriptionService = subscriptionService;
+        _settingService = settingService;
+        _unitOfWork = unitOfWork;
     }
+
+    // ── Queue ──
 
     public async Task<Dictionary<string, List<AppointmentModel>>> GetTodayQueueAsync(int doctorId)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = await _repository.GetByDateAsync(doctorId, ClinicClock.Today);
 
-        var appointments = await _repository
-            .FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == today)
-            .Include(a => a.Patient)
-            .Include(a => a.Branch)
-            .ToListAsync();
-
-        var mapped = _mapper.Map<List<AppointmentModel>>(appointments);
-
-        // Group into queue columns
-        var withDoctor = mapped
-            .Where(a => a.Status == AppointmentStatus.WithDoctor)
-            .ToList();
-
-        var waiting = mapped
-            .Where(a => a.Status == AppointmentStatus.CheckedIn)
-            .OrderByDescending(a => a.IsUrgent)
-            .ThenBy(a => a.TimeSlot)
-            .ToList();
-
-        var expected = mapped
-            .Where(a => a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.Pending)
-            .OrderBy(a => a.TimeSlot)
-            .ToList();
-
-        var completed = mapped
-            .Where(a => a.Status == AppointmentStatus.Completed
-                     || a.Status == AppointmentStatus.Cancelled
-                     || a.Status == AppointmentStatus.NoShow)
-            .OrderByDescending(a => a.TimeSlot)
-            .ToList();
+        List<AppointmentModel> Column(params AppointmentStatus[] statuses) =>
+            _mapper.Map<List<AppointmentModel>>(today
+                .Where(a => statuses.Contains((AppointmentStatus)a.Status))
+                .OrderByDescending(a => a.IsUrgent)
+                .ThenBy(a => a.TimeSlot)
+                .ThenBy(a => a.Id));
 
         return new Dictionary<string, List<AppointmentModel>>
         {
-            ["withDoctor"] = withDoctor,
-            ["waiting"] = waiting,
-            ["expected"] = expected,
-            ["completed"] = completed
+            ["withDoctor"] = Column(AppointmentStatus.WithDoctor),
+            ["waiting"] = Column(AppointmentStatus.CheckedIn),
+            ["expected"] = Column(AppointmentStatus.Confirmed, AppointmentStatus.Pending),
+            ["completed"] = Column(AppointmentStatus.Completed)
         };
     }
 
     public async Task<WaitingScreenModel> GetWaitingScreenDataAsync(int doctorId)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
-        var appointments = await _repository
-            .FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == today)
-            .Include(a => a.Patient)
-            .Include(a => a.Doctor)
-            .ToListAsync();
-
-        var current = appointments
-            .FirstOrDefault(a => a.Status == (int)AppointmentStatus.WithDoctor);
-
-        var waiting = appointments
-            .Where(a => a.Status == (int)AppointmentStatus.CheckedIn)
-            .OrderByDescending(a => a.IsUrgent)
-            .ThenBy(a => a.TimeSlot)
-            .ToList();
-
-        var doctor = appointments.FirstOrDefault()?.Doctor;
+        var queue = await GetTodayQueueAsync(doctorId);
+        var doctor = await _doctorRepo.GetByIdAsync(doctorId);
 
         return new WaitingScreenModel
         {
             DoctorName = doctor?.DisplayName,
-            CurrentPatientName = current?.Patient?.Name,
-            NextPatientName = waiting.FirstOrDefault()?.Patient?.Name,
-            WaitingCount = waiting.Count
+            CurrentPatientName = queue["withDoctor"].FirstOrDefault()?.PatientName,
+            NextPatientName = queue["waiting"].FirstOrDefault()?.PatientName,
+            WaitingCount = queue["waiting"].Count
         };
     }
 
     public async Task<AppointmentModel> TransitionStatusAsync(int appointmentId, AppointmentStatus newStatus)
     {
-        var appointment = await _repository.GetByIdAsync(appointmentId)
-            ?? throw new NotFoundException($"Appointment {appointmentId} not found.");
-
+        var appointment = await GetEntityAsync(appointmentId);
         var currentStatus = (AppointmentStatus)appointment.Status;
 
-        // Validate transitions
-        var validTransitions = new Dictionary<AppointmentStatus, AppointmentStatus[]>
-        {
-            [AppointmentStatus.Pending] = [AppointmentStatus.Confirmed, AppointmentStatus.Cancelled],
-            [AppointmentStatus.Confirmed] = [AppointmentStatus.CheckedIn, AppointmentStatus.Cancelled, AppointmentStatus.NoShow],
-            [AppointmentStatus.CheckedIn] = [AppointmentStatus.WithDoctor, AppointmentStatus.Cancelled, AppointmentStatus.NoShow],
-            [AppointmentStatus.WithDoctor] = [AppointmentStatus.Completed],
-        };
-
-        if (!validTransitions.TryGetValue(currentStatus, out var allowed) || !allowed.Contains(newStatus))
-        {
+        if (!ValidTransitions.TryGetValue(currentStatus, out var allowed) || !allowed.Contains(newStatus))
             throw new BusinessValidationException(
-                $"Cannot transition from {currentStatus} to {newStatus}.");
-        }
+                $"Cannot change an appointment from {currentStatus} to {newStatus}.", "BOOKING.INVALID_TRANSITION");
 
         appointment.Status = (int)newStatus;
-        appointment.LastUpdateDate = DateTime.UtcNow;
-
-        _repository.Update(appointment);
         await _repository.SaveChangesAsync();
 
         return _mapper.Map<AppointmentModel>(appointment);
     }
 
-    public async Task<List<string>> GetAvailableSlotsAsync(int branchId, DateOnly date)
+    public async Task SetUrgentAsync(int appointmentId, bool isUrgent)
     {
-        var branch = await _branchRepo.GetByIdAsync(branchId)
-            ?? throw new NotFoundException($"Branch {branchId} not found.");
+        var appointment = await GetEntityAsync(appointmentId);
+        if ((AppointmentStatus)appointment.Status is not
+            (AppointmentStatus.Pending or AppointmentStatus.Confirmed or AppointmentStatus.CheckedIn))
+            throw new BusinessValidationException(
+                "Only an appointment that hasn't started can change its priority.", "BOOKING.INVALID_TRANSITION");
 
-        // Map DateOnly DayOfWeek to our custom enum (0=Saturday..6=Friday)
-        var dayOfWeek = MapDayOfWeek(date.DayOfWeek);
-
-        var workingDay = await _workingDayRepo
-            .FindByCondition(wd => wd.FkBranchId == branchId && wd.DayOfWeek == dayOfWeek && wd.IsActive)
-            .FirstOrDefaultAsync();
-
-        if (workingDay == null)
-            return []; // Day is off
-
-        // Generate all slots
-        var duration = branch.ConsultationDuration;
-        var slots = new List<TimeOnly>();
-        var current = workingDay.FromTime;
-
-        while (current.AddMinutes(duration) <= workingDay.ToTime)
-        {
-            slots.Add(current);
-            current = current.AddMinutes(duration);
-        }
-
-        // Get already booked slots for this date
-        var bookedSlots = await _repository
-            .FindByCondition(a =>
-                a.FkBranchId == branchId
-                && a.AppointmentDate == date
-                && a.Status != (int)AppointmentStatus.Cancelled
-                && a.Status != (int)AppointmentStatus.NoShow)
-            .Select(a => a.TimeSlot)
-            .ToListAsync();
-
-        // Filter out booked
-        var available = slots
-            .Where(s => !bookedSlots.Contains(s))
-            .Select(s => s.ToString("hh:mm tt", System.Globalization.CultureInfo.InvariantCulture))
-            .ToList();
-
-        return available;
+        appointment.IsUrgent = isUrgent;
+        await _repository.SaveChangesAsync();
     }
 
-    public async Task<AppointmentModel> CreateBookingAsync(AppointmentModel model, int doctorId)
+    public async Task CollectFeeAsync(int appointmentId)
     {
-        // Auto-create patient if needed
+        var appointment = await GetEntityAsync(appointmentId);
+        if ((AppointmentStatus)appointment.Status is AppointmentStatus.Cancelled or AppointmentStatus.NoShow)
+            throw new BusinessValidationException(
+                "A cancelled or missed appointment has no fee to collect.", "BOOKING.INVALID_TRANSITION");
+
+        appointment.PaymentStatus = (int)PaymentStatus.Paid;
+        await _repository.SaveChangesAsync();
+    }
+
+    // ── Booking ──
+
+    public async Task<List<string>> GetAvailableSlotsAsync(
+        int branchId, DateOnly date, VisitType visitType, int doctorId, bool isOnline)
+    {
+        var branch = await GetBranchAsync(branchId, doctorId);
+        if (!branch.IsActive || !await IsWithinWindowAsync(date, doctorId, isOnline)) return [];
+
+        var workingDay = await GetWorkingDayAsync(branchId, date);
+        if (workingDay == null) return [];
+
+        var duration = GetDuration(branch, visitType);
+        var reserved = await _repository.GetReservedAsync(branchId, date);
+
+        return TimeSlotGenerator.Generate(workingDay.FromTime, workingDay.ToTime, duration)
+            .Where(slot => !IsPast(date, slot) && !IsTaken(slot, duration, reserved))
+            .Select(slot => slot.ToString("hh:mm tt", CultureInfo.InvariantCulture))
+            .ToList();
+    }
+
+    public async Task<AppointmentModel> CreateBookingAsync(AppointmentModel model, int doctorId, bool isOnline)
+    {
+        ValidateRequest(model, isOnline);
+
+        try
+        {
+            await _subscriptionService.EnsureActiveAsync(doctorId);
+
+            var branch = await GetBranchAsync(model.FkBranchId, doctorId);
+            var date = DateOnly.FromDateTime(model.AppointmentDate);
+
+            return await _unitOfWork.ExecuteInTransactionAsync(
+                () => BookAsync(model, branch, date, isOnline), BookingLock(branch.Id, date));
+        }
+        catch (PlanLimitExceededException) when (isOnline)
+        {
+            // The patient has no use for the clinic's plan details
+            throw new BusinessValidationException(
+                "This clinic isn't taking online bookings right now.", "BOOKING.NOT_AVAILABLE");
+        }
+    }
+
+    private async Task<AppointmentModel> BookAsync(
+        AppointmentModel model, Core.Entities.Branch branch, DateOnly date, bool isOnline)
+    {
+        var duration = GetDuration(branch, model.VisitType);
+        var reservesSlot = model.TimeSlot != null;
+        TimeOnly slot;
+
+        if (reservesSlot)
+        {
+            slot = TimeOnly.FromTimeSpan(model.TimeSlot!.Value);
+            await EnsureSlotIsFreeAsync(branch, date, slot, duration, isOnline);
+        }
+        else
+        {
+            // A walk-in takes a place in today's queue by arrival time
+            if (date != ClinicClock.Today || !branch.IsActive || await GetWorkingDayAsync(branch.Id, date) == null)
+                throw new BusinessValidationException(
+                    "A walk-in without a time can only join today's queue on a working day.", "BOOKING.WALKIN_TODAY_ONLY");
+
+            var now = ClinicClock.Now;
+            slot = new TimeOnly(now.Hour, now.Minute);
+        }
+
         var patient = await _patientService.GetOrCreateByMobileAsync(
-            model.PatientMobile!, model.PatientName!, doctorId);
+            model.PatientMobile!, model.PatientName!, branch.FkDoctorId);
 
-        var branch = await _branchRepo.GetByIdAsync(model.FkBranchId)
-            ?? throw new NotFoundException($"Branch {model.FkBranchId} not found.");
-
-        // Calculate fee based on visit type
-        var fee = model.VisitType == VisitType.Consultation
-            ? branch.ConsultationFee
-            : branch.FollowupFee;
+        // A booking the clinic makes itself needs no approval
+        var isConfirmed = !isOnline
+            || (await _settingService.GetBookingSettingsAsync(branch.FkDoctorId)).AutoConfirmOnline;
 
         var appointment = new Core.Entities.Appointment
         {
             FkPatientId = patient.Id,
-            FkBranchId = model.FkBranchId,
-            FkDoctorId = doctorId,
-            AppointmentDate = DateOnly.FromDateTime(model.AppointmentDate),
-            TimeSlot = TimeOnly.FromTimeSpan(model.TimeSlot),
+            FkBranchId = branch.Id,
+            FkDoctorId = branch.FkDoctorId,
+            AppointmentDate = date,
+            TimeSlot = slot,
+            DurationMinutes = duration,
+            ReservesSlot = reservesSlot,
             VisitType = (int)model.VisitType,
             BookingSource = (int)model.BookingSource,
             PaymentMethod = (int)model.PaymentMethod,
-            PaymentStatus = (int)model.PaymentStatus,
-            Status = (int)AppointmentStatus.Pending,
-            IsUrgent = model.IsUrgent,
+            PaymentStatus = isOnline ? (int)PaymentStatus.Unpaid : (int)model.PaymentStatus,
+            Status = (int)(isConfirmed ? AppointmentStatus.Confirmed : AppointmentStatus.Pending),
+            IsUrgent = !isOnline && model.IsUrgent,
             Notes = model.Notes,
-            FeeAmount = fee,
-            CreationDate = DateTime.UtcNow
+            FeeAmount = GetFee(branch, model.VisitType)
         };
 
         await _repository.AddAsync(appointment);
         await _repository.SaveChangesAsync();
 
-        return _mapper.Map<AppointmentModel>(appointment);
+        var result = _mapper.Map<AppointmentModel>(appointment);
+        result.PatientName = patient.Name;
+        result.BranchName = branch.Name;
+        return result;
     }
 
-    private static int MapDayOfWeek(DayOfWeek day)
+    /// <summary>
+    /// Edits the details, or moves the appointment to another free time. The status only changes through
+    /// TransitionStatusAsync, so a status in the request is ignored.
+    /// </summary>
+    public override async Task<ApiResponse<AppointmentModel>> UpdateAsync(AppointmentModel dto)
     {
-        // Map .NET DayOfWeek to our custom enum (0=Saturday..6=Friday)
-        return day switch
+        EnsureDefined(dto);
+
+        var appointment = await GetEntityAsync(dto.Id);
+        var branch = await GetBranchAsync(dto.FkBranchId, appointment.FkDoctorId);
+        var date = DateOnly.FromDateTime(dto.AppointmentDate);
+        var slot = dto.TimeSlot == null ? appointment.TimeSlot : ToSlot(dto.TimeSlot.Value);
+        var visitTypeChanged = appointment.VisitType != (int)dto.VisitType;
+
+        var isMoved = appointment.FkBranchId != branch.Id
+            || appointment.AppointmentDate != date
+            || appointment.TimeSlot != slot;
+
+        if (isMoved || visitTypeChanged)
         {
-            DayOfWeek.Saturday => 0,
-            DayOfWeek.Sunday => 1,
-            DayOfWeek.Monday => 2,
-            DayOfWeek.Tuesday => 3,
-            DayOfWeek.Wednesday => 4,
-            DayOfWeek.Thursday => 5,
-            DayOfWeek.Friday => 6,
-            _ => 0
-        };
+            if ((AppointmentStatus)appointment.Status is not (AppointmentStatus.Pending or AppointmentStatus.Confirmed))
+                throw new BusinessValidationException(
+                    "Only a pending or confirmed appointment can be moved.", "BOOKING.CANNOT_RESCHEDULE");
+
+            var feeFollowsBranch = appointment.PaymentStatus == (int)PaymentStatus.Unpaid;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                var duration = GetDuration(branch, dto.VisitType);
+                if (isMoved || appointment.ReservesSlot)
+                {
+                    await EnsureSlotIsFreeAsync(branch, date, slot, duration, isOnline: false, appointment.Id);
+                    appointment.ReservesSlot = true;
+                }
+
+                appointment.FkBranchId = branch.Id;
+                appointment.AppointmentDate = date;
+                appointment.TimeSlot = slot;
+                appointment.DurationMinutes = duration;
+                appointment.VisitType = (int)dto.VisitType;
+                if (feeFollowsBranch) appointment.FeeAmount = GetFee(branch, dto.VisitType);
+
+                ApplyDetails(appointment, dto);
+                return await _repository.SaveChangesAsync();
+            }, BookingLock(branch.Id, date));
+        }
+        else
+        {
+            ApplyDetails(appointment, dto);
+            await _repository.SaveChangesAsync();
+        }
+
+        return ApiResponse<AppointmentModel>.Success(_mapper.Map<AppointmentModel>(appointment));
     }
+
+    private static void ApplyDetails(Core.Entities.Appointment appointment, AppointmentModel dto)
+    {
+        appointment.PaymentMethod = (int)dto.PaymentMethod;
+        appointment.PaymentStatus = (int)dto.PaymentStatus;
+        appointment.IsUrgent = dto.IsUrgent;
+        appointment.Notes = dto.Notes;
+    }
+
+    // ── Rules ──
+
+    private static void ValidateRequest(AppointmentModel model, bool isOnline)
+    {
+        EnsureDefined(model);
+
+        if (string.IsNullOrWhiteSpace(model.PatientName) || model.PatientName.Trim().Length is < 2 or > 200)
+            throw new BusinessValidationException("Enter the patient's name.", "BOOKING.NAME_REQUIRED");
+
+        if (!MobileNumber.TryNormalize(model.PatientMobile, out var mobile))
+            throw new BusinessValidationException("Enter a valid mobile number.", "BOOKING.INVALID_MOBILE");
+
+        // Otherwise the clinic's own bookings would be counted as online ones
+        if (!isOnline && model.BookingSource == BookingSource.Online)
+            throw new BusinessValidationException("Choose phone or walk-in as the source.", "BOOKING.INVALID_SOURCE");
+
+        if (model.TimeSlot == null && model.BookingSource != BookingSource.WalkIn)
+            throw new BusinessValidationException("Choose a time.", "BOOKING.TIME_REQUIRED");
+
+        if (model.TimeSlot != null)
+            ToSlot(model.TimeSlot.Value);
+
+        model.PatientName = model.PatientName.Trim();
+        model.PatientMobile = mobile;
+    }
+
+    private static void EnsureDefined(AppointmentModel model)
+    {
+        if (!Enum.IsDefined(model.VisitType) || !Enum.IsDefined(model.BookingSource)
+            || !Enum.IsDefined(model.PaymentMethod) || !Enum.IsDefined(model.PaymentStatus))
+            throw new BusinessValidationException("The appointment has an unknown option.");
+    }
+
+    private static TimeOnly ToSlot(TimeSpan time) =>
+        time >= TimeSpan.Zero && time < TimeSpan.FromDays(1)
+            ? TimeOnly.FromTimeSpan(time)
+            : throw new BusinessValidationException("Choose a valid time.", "BOOKING.TIME_REQUIRED");
+
+    private async Task EnsureSlotIsFreeAsync(
+        Core.Entities.Branch branch, DateOnly date, TimeOnly slot, int duration, bool isOnline, int? exceptId = null)
+    {
+        if (!branch.IsActive || !await IsWithinWindowAsync(date, branch.FkDoctorId, isOnline) || IsPast(date, slot))
+            throw new BusinessValidationException("This date or time can't be booked.", "BOOKING.DATE_NOT_ALLOWED");
+
+        var workingDay = await GetWorkingDayAsync(branch.Id, date)
+            ?? throw new BusinessValidationException("The branch is closed on this day.", "BOOKING.DAY_CLOSED");
+
+        if (!TimeSlotGenerator.Generate(workingDay.FromTime, workingDay.ToTime, duration).Contains(slot))
+            throw new BusinessValidationException(
+                "This time is outside the branch's working hours.", "BOOKING.OUTSIDE_HOURS");
+
+        if (IsTaken(slot, duration, await _repository.GetReservedAsync(branch.Id, date, exceptId)))
+            throw new ConflictException("This time has just been booked. Choose another one.", "BOOKING.SLOT_TAKEN");
+    }
+
+    private async Task<bool> IsWithinWindowAsync(DateOnly date, int doctorId, bool isOnline)
+    {
+        var days = isOnline
+            ? (await _settingService.GetBookingSettingsAsync(doctorId)).BookingWindowDays
+            : MaxClinicBookingDays;
+        var today = ClinicClock.Today;
+        return date >= today && date <= today.AddDays(days);
+    }
+
+    private static bool IsPast(DateOnly date, TimeOnly slot) => date.ToDateTime(slot) <= ClinicClock.Now;
+
+    private static bool IsTaken(TimeOnly slot, int duration, IEnumerable<Core.Entities.Appointment> reserved) =>
+        reserved.Any(a => TimeSlotGenerator.Overlaps(slot, duration, a.TimeSlot, a.DurationMinutes));
+
+    private static int GetDuration(Core.Entities.Branch branch, VisitType visitType) =>
+        visitType == VisitType.Consultation ? branch.ConsultationDuration : branch.FollowupDuration;
+
+    private static decimal GetFee(Core.Entities.Branch branch, VisitType visitType) =>
+        visitType == VisitType.Consultation ? branch.ConsultationFee : branch.FollowupFee;
+
+    private static string BookingLock(int branchId, DateOnly date) => $"booking:{branchId}:{date:yyyyMMdd}";
+
+    private async Task<Core.Entities.Branch> GetBranchAsync(int branchId, int doctorId)
+    {
+        var branch = await _branchRepo.GetByIdAsync(branchId);
+        return branch != null && branch.FkDoctorId == doctorId
+            ? branch
+            : throw new NotFoundException($"Branch {branchId} not found.");
+    }
+
+    private Task<WorkingDay?> GetWorkingDayAsync(int branchId, DateOnly date)
+    {
+        // .NET weeks start on Sunday (0), ours on Saturday (0)
+        var dayOfWeek = ((int)date.DayOfWeek + 1) % 7;
+        return _workingDayRepo.FirstOrDefaultAsync(
+            wd => wd.FkBranchId == branchId && wd.DayOfWeek == dayOfWeek && wd.IsActive);
+    }
+
+    private async Task<Core.Entities.Appointment> GetEntityAsync(int id) =>
+        await _repository.GetByIdAsync(id) ?? throw new NotFoundException($"Appointment {id} not found.");
 }
