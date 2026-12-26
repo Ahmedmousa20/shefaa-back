@@ -1,0 +1,84 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## NuGet
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+*.nupkg
+**/packages/repositories.config
+
+## Visual Studio
+.vs/
+*.rsuser
+*.sln.docstates
+*_i.c
+*_p.c
+*_i.h
+*.aps
+*.cachefile
+*.pch
+*.pidb
+*.svclog
+*.scc
+*.ncb
+*.opendb
+*.opensdf
+*.suo
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*.log
+*.vspscc
+*.vssscc
+.builds
+*.nupkg
+
+## JetBrains Rider
+.idea/
+*.sln.iml
+
+## User-specific
+*.DotSettings.user
+launchSettings.json
+
+## Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## uploads
+uploads/
+
+# Secrets
+appsettings.Local.json
+appsettings.Development.json
+appsettings.Production.json
+.env
+.env.*
+
+# Local files
+private-uploads/
+*.zip
+Claude outputs/
