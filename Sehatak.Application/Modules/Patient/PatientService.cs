@@ -52,6 +52,23 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         return ApiResponse<PatientModel>.Success(_mapper.Map<PatientModel>(created));
     }
 
+    protected override IQueryable<Core.Entities.Patient> ApplyFilters(
+        IQueryable<Core.Entities.Patient> query, PatientFilterParams filter)
+    {
+        query = base.ApplyFilters(query, filter);
+
+        var search = MobileNumber.ToLatinDigits(filter.Search ?? string.Empty).Trim().ToLowerInvariant();
+        if (search.Length > 0)
+            query = query.Where(p => p.Name.ToLower().Contains(search)
+                || p.Mobile.Contains(search)
+                || (p.PatientCode != null && p.PatientCode.ToLower().Contains(search)));
+
+        if (filter.HasChronicDisease is { } hasDisease)
+            query = query.Where(p => p.ChronicDiseases!.Any() == hasDisease);
+
+        return query;
+    }
+
     protected override void ValidateEntityForUpdate(PatientModel dto) => Normalize(dto);
 
     private static void Normalize(PatientModel model)
