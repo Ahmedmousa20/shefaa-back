@@ -145,6 +145,14 @@ const fill = await Promise.all(Array.from({ length: 34 }, (_, i) =>
   call('POST', 'patients', { token: B, body: { name: `مريض ${i}`, mobile: `0100000${String(i).padStart(4, '0')}` } })));
 check('trial: exactly 30 of 34 simultaneous patients are added', fill.filter(r => r.status === 200).length === 30, fill.map(r => r.status));
 
+// ── Patient search ──
+const find = async (token, search) => (await call('POST', `patients/GetWithPaging?search=${encodeURIComponent(search)}`,
+  { token, body: { pageNumber: 1, pageSize: 5 } })).data;
+check('search finds part of a name', (await find(B, 'مريض 1')).paginationInfo.totalItems > 1);
+check('search finds a number typed with Arabic digits', (await find(A, '٠١١٥٥٥٥٠٠٠٠')).list[0]?.mobile === '01155550000');
+check("search never returns another clinic's patients", (await find(B, '01155550000')).paginationInfo.totalItems === 0);
+check('sign-in returns the specialty in both languages', a.result.data.specialtyName && a.result.data.specialtyNameAr, a.result.data);
+
 // ── Uploads and payment ──
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)]);
 const upload = (content, name, type, fields = {}) => {

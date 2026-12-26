@@ -36,6 +36,7 @@ public class AuthService : IAuthService
     private readonly IGenericRepository<PageText> _pageTextRepo;
     private readonly IGenericRepository<Assistant> _assistantRepo;
     private readonly IRefreshTokenRepository _refreshTokenRepo;
+    private readonly IGenericRepository<Core.Entities.Lookup.Specialty> _specialtyRepo;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _configuration;
 
@@ -48,6 +49,7 @@ public class AuthService : IAuthService
         IGenericRepository<PageText> pageTextRepo,
         IGenericRepository<Assistant> assistantRepo,
         IRefreshTokenRepository refreshTokenRepo,
+        IGenericRepository<Core.Entities.Lookup.Specialty> specialtyRepo,
         IUnitOfWork unitOfWork,
         IConfiguration configuration)
     {
@@ -59,6 +61,7 @@ public class AuthService : IAuthService
         _pageTextRepo = pageTextRepo;
         _assistantRepo = assistantRepo;
         _refreshTokenRepo = refreshTokenRepo;
+        _specialtyRepo = specialtyRepo;
         _unitOfWork = unitOfWork;
         _configuration = configuration;
     }
@@ -282,6 +285,10 @@ public class AuthService : IAuthService
         var token = assistant == null
             ? GenerateToken(doctor.Id, null, doctor.Email, doctor.DisplayName, doctor.Slug, UserRole.Doctor)
             : GenerateToken(doctor.Id, assistant.Id, assistant.Email, assistant.Name, doctor.Slug, UserRole.Assistant);
+
+        var specialty = await _specialtyRepo.GetByIdAsync(doctor.FkSpecialtyId);
+        token.SpecialtyName = specialty?.Name;
+        token.SpecialtyNameAr = specialty?.NameAr;
 
         token.RefreshToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         await _refreshTokenRepo.AddAsync(new RefreshToken

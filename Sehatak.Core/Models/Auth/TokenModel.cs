@@ -11,4 +11,6 @@ public class TokenModel
     public UserRole Role { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string Slug { get; set; } = string.Empty;
+    public string? SpecialtyName { get; set; }
+    public string? SpecialtyNameAr { get; set; }
 }
