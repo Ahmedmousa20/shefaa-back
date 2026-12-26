@@ -32,12 +32,4 @@ public class DashboardController : ControllerBase
         var result = await _dashboardService.GetOverviewAsync(doctorId);
         return Ok(ApiResponse<DashboardOverviewModel>.Success(result));
     }
-
-    [HttpGet("booking-trend")]
-    public async Task<IActionResult> GetBookingTrend([FromQuery] int days = 14)
-    {
-        var doctorId = GetDoctorId();
-        var result = await _dashboardService.GetBookingTrendAsync(doctorId, days);
-        return Ok(ApiResponse<IEnumerable<BookingTrendModel>>.Success(result));
-    }
 }

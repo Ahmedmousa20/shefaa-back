@@ -5,7 +5,17 @@ namespace Sehatak.Core.Common;
 /// </summary>
 public static class ClinicClock
 {
-    private static readonly TimeZoneInfo Cairo = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
+    public const string TimeZoneId = "Africa/Cairo";
+
+    private static readonly TimeZoneInfo Cairo = TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
+
+    /// <summary>The moment a Cairo day begins, in UTC.</summary>
+    public static DateTime StartUtc(DateOnly date)
+    {
+        var start = date.ToDateTime(TimeOnly.MinValue);
+        // The clocks go forward at midnight, so on that day the first hour doesn't exist
+        return TimeZoneInfo.ConvertTimeToUtc(Cairo.IsInvalidTime(start) ? start.AddHours(1) : start, Cairo);
+    }
 
     public static DateTime Now => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Cairo);
 
@@ -16,9 +26,8 @@ public static class ClinicClock
     {
         get
         {
-            var now = Now;
-            return TimeZoneInfo.ConvertTimeToUtc(
-                new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Unspecified), Cairo);
+            var today = Today;
+            return StartUtc(new DateOnly(today.Year, today.Month, 1));
         }
     }
 }
