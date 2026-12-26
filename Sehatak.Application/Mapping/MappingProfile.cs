@@ -1,0 +1,132 @@
+using AutoMapper;
+using Sehatak.Core.Entities;
+using Sehatak.Core.Entities.Lookup;
+using Sehatak.Core.Models;
+using Sehatak.Core.Models.Public;
+
+namespace Sehatak.Application.Mapping;
+
+public class MappingProfile : Profile
+{
+    public MappingProfile()
+    {
+        // ── Value conversions (entities store DateOnly/TimeOnly, models use DateTime/TimeSpan) ──
+        CreateMap<DateOnly, DateTime>().ConvertUsing(d => d.ToDateTime(TimeOnly.MinValue));
+        CreateMap<DateTime, DateOnly>().ConvertUsing(d => DateOnly.FromDateTime(d));
+        CreateMap<TimeOnly, TimeSpan>().ConvertUsing(t => t.ToTimeSpan());
+        CreateMap<TimeSpan, TimeOnly>().ConvertUsing(t => TimeOnly.FromTimeSpan(t));
+
+        // ── Lookups ──
+        CreateMap<Specialty, SpecialtyModel>().ReverseMap();
+        CreateMap<City, CityModel>().ReverseMap();
+        CreateMap<Governorate, GovernorateModel>();
+
+        // ── Doctor ──
+        CreateMap<Doctor, DoctorModel>()
+            .ForMember(d => d.SpecialtyName, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.Name : null))
+            .ForMember(d => d.Qualifications, opt => opt.MapFrom(s =>
+                s.Qualifications != null ? s.Qualifications.OrderBy(q => q.SortOrder).Select(q => q.Title).ToList() : new List<string>()))
+            .ForMember(d => d.Services, opt => opt.MapFrom(s =>
+                s.Services != null ? s.Services.OrderBy(sv => sv.SortOrder).Select(sv => sv.Name).ToList() : new List<string>()));
+        CreateMap<DoctorModel, Doctor>()
+            .ForMember(d => d.PasswordHash, opt => opt.Ignore())
+            .ForMember(d => d.Specialty, opt => opt.Ignore())
+            .ForMember(d => d.Qualifications, opt => opt.Ignore())
+            .ForMember(d => d.Services, opt => opt.Ignore());
+
+        // ── Branch ──
+        CreateMap<Branch, BranchModel>()
+            .ForMember(d => d.CityName, opt => opt.MapFrom(s => s.City != null ? s.City.Name : null))
+            .ForMember(d => d.WorkingDays, opt => opt.MapFrom(s => s.WorkingDays));
+        CreateMap<BranchModel, Branch>()
+            .ForMember(d => d.City, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore())
+            .ForMember(d => d.WorkingDays, opt => opt.Ignore());
+
+        // ── WorkingDay ──
+        CreateMap<WorkingDay, WorkingDayModel>().ReverseMap();
+
+        // ── Patient ──
+        CreateMap<Patient, PatientModel>()
+            .ForMember(d => d.ChronicDiseases, opt => opt.MapFrom(s =>
+                s.ChronicDiseases != null ? s.ChronicDiseases.Select(cd => cd.DiseaseName).ToList() : new List<string>()));
+        CreateMap<PatientModel, Patient>()
+            .ForMember(d => d.ChronicDiseases, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore());
+
+        // ── Appointment ──
+        CreateMap<Appointment, AppointmentModel>()
+            .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : null))
+            .ForMember(d => d.BranchName, opt => opt.MapFrom(s => s.Branch != null ? s.Branch.Name : null));
+        CreateMap<AppointmentModel, Appointment>()
+            .ForMember(d => d.Patient, opt => opt.Ignore())
+            .ForMember(d => d.Branch, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore());
+
+        // ── Visit ──
+        CreateMap<Visit, VisitModel>().ReverseMap()
+            .ForMember(d => d.Patient, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore())
+            .ForMember(d => d.Appointment, opt => opt.Ignore());
+
+        // ── Prescription ──
+        CreateMap<Prescription, PrescriptionModel>().ReverseMap()
+            .ForMember(d => d.Visit, opt => opt.Ignore())
+            .ForMember(d => d.Patient, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore());
+
+        // ── Assistant ──
+        CreateMap<Assistant, AssistantModel>()
+            .ForMember(d => d.Password, opt => opt.Ignore());
+        CreateMap<AssistantModel, Assistant>()
+            .ForMember(d => d.PasswordHash, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore());
+
+        // ── Subscription ──
+        CreateMap<Subscription, SubscriptionModel>().ReverseMap();
+
+        // ── WhatsApp ──
+        CreateMap<WhatsAppMessage, WhatsAppMessageModel>().ReverseMap()
+            .ForMember(d => d.Patient, opt => opt.Ignore())
+            .ForMember(d => d.Doctor, opt => opt.Ignore());
+
+        // ── Referral ──
+        CreateMap<Referral, ReferralModel>().ReverseMap();
+
+        // ── Portfolio ──
+        CreateMap<PortfolioItem, PortfolioItemModel>().ReverseMap();
+
+        // ── Page Config ──
+        CreateMap<PageSection, PageSectionModel>().ReverseMap();
+        CreateMap<PageText, PageTextModel>().ReverseMap();
+
+        // ── Doctor Settings ──
+        CreateMap<DoctorSetting, DoctorSettingModel>().ReverseMap();
+
+        // ── Public Profile (read-only, flatten) ──
+        CreateMap<Doctor, PublicDoctorProfileModel>()
+            .ForMember(d => d.SpecialtyName, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.Name : null))
+            .ForMember(d => d.SpecialtyNameAr, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.NameAr : null))
+            .ForMember(d => d.Branches, opt => opt.MapFrom(s => s.Branches))
+            .ForMember(d => d.Qualifications, opt => opt.MapFrom(s =>
+                s.Qualifications != null ? s.Qualifications.OrderBy(q => q.SortOrder).Select(q => q.Title).ToList() : new List<string>()))
+            .ForMember(d => d.Services, opt => opt.MapFrom(s =>
+                s.Services != null ? s.Services.OrderBy(sv => sv.SortOrder).Select(sv => sv.Name).ToList() : new List<string>()))
+            .ForMember(d => d.PageSections, opt => opt.MapFrom(s => s.PageSections))
+            .ForMember(d => d.PageTextAr, opt => opt.MapFrom(s =>
+                s.PageTexts != null ? s.PageTexts.FirstOrDefault(pt => pt.Language == "ar") : null))
+            .ForMember(d => d.PageTextEn, opt => opt.MapFrom(s =>
+                s.PageTexts != null ? s.PageTexts.FirstOrDefault(pt => pt.Language == "en") : null))
+            .ForMember(d => d.PortfolioItems, opt => opt.MapFrom(s =>
+                s.PortfolioItems != null ? s.PortfolioItems.Where(pi => pi.IsPublished).ToList() : new List<PortfolioItem>()));
+
+        CreateMap<Branch, PublicBranchModel>()
+            .ForMember(d => d.CityName, opt => opt.MapFrom(s => s.City != null ? s.City.Name : null))
+            .ForMember(d => d.WorkingDays, opt => opt.MapFrom(s => s.WorkingDays));
+
+        CreateMap<WorkingDay, PublicWorkingDayModel>();
+        CreateMap<PortfolioItem, PublicPortfolioItemModel>();
+        CreateMap<PageSection, PublicPageSectionModel>();
+        CreateMap<PageText, PublicPageTextModel>();
+    }
+}
