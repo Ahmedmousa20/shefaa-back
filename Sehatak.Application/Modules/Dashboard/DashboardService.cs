@@ -1,185 +1,99 @@
-using Microsoft.EntityFrameworkCore;
+using AutoMapper;
 using Sehatak.Core.Common;
-using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
+using Sehatak.Core.Models;
 using Sehatak.Core.Models.Dashboard;
 using Sehatak.Infrastructure.Repository;
 
 namespace Sehatak.Application.Modules.Dashboard;
 
-using Appointment = Sehatak.Core.Entities.Appointment;
-using Patient = Sehatak.Core.Entities.Patient;
-
-public class DashboardService : IDashboardService
+public class DashboardService(
+    IDashboardRepository dashboardRepository,
+    IAppointmentRepository appointmentRepository,
+    IMapper mapper) : IDashboardService
 {
-    private readonly IGenericRepository<Appointment> _appointmentRepo;
-    private readonly IGenericRepository<Patient> _patientRepo;
-    private readonly IGenericRepository<WhatsAppMessage> _whatsappRepo;
+    private const int TrendDays = 14;
+    private const int TrendMonths = 6;
+    private const int ListSize = 5;
 
-    public DashboardService(
-        IGenericRepository<Appointment> appointmentRepo,
-        IGenericRepository<Patient> patientRepo,
-        IGenericRepository<WhatsAppMessage> whatsappRepo)
-    {
-        _appointmentRepo = appointmentRepo;
-        _patientRepo = patientRepo;
-        _whatsappRepo = whatsappRepo;
-    }
+    // The order of the queue. A status that isn't here is over.
+    private static readonly List<AppointmentStatus> QueueOrder =
+        [AppointmentStatus.WithDoctor, AppointmentStatus.CheckedIn, AppointmentStatus.Confirmed, AppointmentStatus.Pending];
 
     public async Task<DashboardOverviewModel> GetOverviewAsync(int doctorId)
     {
-        var today = ClinicClock.Today;
-        var monthStart = ClinicClock.MonthStartUtc;
+        var now = ClinicClock.Now;
+        var today = DateOnly.FromDateTime(now);
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var firstMonth = monthStart.AddMonths(1 - TrendMonths);
+        var firstDay = today.AddDays(1 - TrendDays);
+        var months = Enumerable.Range(0, TrendMonths).Select(i => firstMonth.AddMonths(i)).ToList();
+        var days = Enumerable.Range(0, TrendDays).Select(i => firstDay.AddDays(i));
 
-        // Today's appointments
-        var todayAppointments = await _appointmentRepo
-            .FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == today)
-            .ToListAsync();
+        var todays = await appointmentRepository.GetByDateAsync(doctorId, today);
+        var upcoming = todays
+            .Where(a => QueueOrder.Contains((AppointmentStatus)a.Status))
+            .OrderBy(a => QueueRank(a.Status))
+            .ThenByDescending(a => a.IsUrgent)
+            .ThenBy(a => a.TimeSlot)
+            .ThenBy(a => a.Id)
+            .ToList();
 
-        var examined = todayAppointments.Count(a => a.Status == (int)AppointmentStatus.Completed);
-        var remaining = todayAppointments.Count(a =>
-            a.Status != (int)AppointmentStatus.Completed &&
-            a.Status != (int)AppointmentStatus.Cancelled &&
-            a.Status != (int)AppointmentStatus.NoShow);
+        var bookings = await dashboardRepository.GetBookingsAsync(doctorId, monthStart, today);
+        bookings.Daily = FillGaps(days, await dashboardRepository.GetBookingsByDayAsync(doctorId, firstDay));
+        bookings.Monthly = FillGaps(months, await dashboardRepository.GetBookingsByMonthAsync(doctorId, firstMonth));
 
-        // Total patients
-        var allPatients = await _patientRepo
-            .FindByCondition(p => p.FkDoctorId == doctorId)
-            .ToListAsync();
-
-        var newThisMonth = allPatients.Count(p => p.CreationDate >= monthStart);
-        var returning = allPatients.Count - newThisMonth;
-
-        // New bookings this month
-        var monthBookings = await _appointmentRepo
-            .FindByCondition(a => a.FkDoctorId == doctorId && a.CreationDate >= monthStart)
-            .ToListAsync();
-
-        var onlineBookings = monthBookings.Count(b => b.BookingSource == (int)BookingSource.Online);
-        var phoneWalkinBookings = monthBookings.Count - onlineBookings;
-
-        // Today's revenue
-        var collectedToday = todayAppointments
-            .Where(a => a.PaymentStatus == (int)PaymentStatus.Paid)
-            .Sum(a => a.FeeAmount ?? 0);
-
-        var uncollectedToday = todayAppointments
-            .Where(a => a.PaymentStatus == (int)PaymentStatus.Unpaid &&
-                        a.Status != (int)AppointmentStatus.Cancelled &&
-                        a.Status != (int)AppointmentStatus.NoShow)
-            .Sum(a => a.FeeAmount ?? 0);
-
-        // Pending confirmation
-        var pendingConfirmation = await _appointmentRepo
-            .FindByCondition(a => a.FkDoctorId == doctorId &&
-                                  a.Status == (int)AppointmentStatus.Pending &&
-                                  a.BookingSource == (int)BookingSource.Online)
-            .CountAsync();
-
-        // Quick stats
-        var totalAppointments = monthBookings.Count;
-        var followupCount = monthBookings.Count(b => b.VisitType == (int)VisitType.FollowUp);
-        var followupRatio = totalAppointments > 0 ? (double)followupCount / totalAppointments * 100 : 0;
-        var onlineRatio = totalAppointments > 0 ? (double)onlineBookings / totalAppointments * 100 : 0;
-        var noShowCount = monthBookings.Count(b => b.Status == (int)AppointmentStatus.NoShow);
-        var noShowRatio = totalAppointments > 0 ? (double)noShowCount / totalAppointments * 100 : 0;
-
-        // Reminders in 24h (appointments tomorrow)
-        var tomorrow = today.AddDays(1);
-        var remindersIn24h = await _appointmentRepo
-            .FindByCondition(a => a.FkDoctorId == doctorId &&
-                                  a.AppointmentDate == tomorrow &&
-                                  a.Status != (int)AppointmentStatus.Cancelled)
-            .CountAsync();
-
-        // WhatsApp messages this month
-        var whatsappThisMonth = await _whatsappRepo
-            .FindByCondition(m => m.FkDoctorId == doctorId && m.SentAt >= monthStart)
-            .CountAsync();
-
-        var bookingTrend = await GetBookingTrendAsync(doctorId);
+        var revenue = FillGaps(months,
+            await dashboardRepository.GetRevenueByMonthAsync(doctorId, firstMonth, monthStart.AddMonths(1)));
+        var (pending, pendingCount) = await dashboardRepository.GetPendingOnlineAsync(doctorId, today, ListSize);
+        var (pendingReminders, sentThisMonth) = await dashboardRepository.GetMessagesAsync(doctorId, monthStart);
 
         return new DashboardOverviewModel
         {
-            TodayAppointments = new KpiCardModel
+            Today = Summarize(todays, upcoming.Count),
+            Patients = await dashboardRepository.GetPatientsAsync(doctorId, monthStart),
+            Bookings = bookings,
+            Revenue = new DashboardRevenueModel
             {
-                Label = "TodayAppointments",
-                Value = todayAppointments.Count.ToString(),
-                SubValue1Label = "Examined",
-                SubValue1 = examined.ToString(),
-                SubValue2Label = "Remaining",
-                SubValue2 = remaining.ToString()
+                ThisMonth = revenue[^1].Value,
+                LastMonth = revenue[^2].Value,
+                Monthly = revenue
             },
-            TotalPatients = new KpiCardModel
-            {
-                Label = "TotalPatients",
-                Value = allPatients.Count.ToString(),
-                SubValue1Label = "New",
-                SubValue1 = newThisMonth.ToString(),
-                SubValue2Label = "Returning",
-                SubValue2 = returning.ToString()
-            },
-            NewBookings = new KpiCardModel
-            {
-                Label = "NewBookings",
-                Value = monthBookings.Count.ToString(),
-                SubValue1Label = "Online",
-                SubValue1 = onlineBookings.ToString(),
-                SubValue2Label = "PhoneWalkin",
-                SubValue2 = phoneWalkinBookings.ToString()
-            },
-            TodayRevenue = new KpiCardModel
-            {
-                Label = "TodayRevenue",
-                Value = (collectedToday + uncollectedToday).ToString("0.##"),
-                SubValue1Label = "Collected",
-                SubValue1 = collectedToday.ToString("0.##"),
-                SubValue2Label = "Uncollected",
-                SubValue2 = uncollectedToday.ToString("0.##")
-            },
-            BookingTrend = bookingTrend
-                .Select(t => new BookingTrendPoint { Date = t.Date.ToDateTime(TimeOnly.MinValue), Count = t.Count })
-                .ToList(),
-            PatientGrowth = new PatientGrowthModel
-            {
-                NewPatientsThisMonth = newThisMonth,
-                TotalPatients = allPatients.Count,
-                FollowUpRatio = (decimal)Math.Round(followupRatio, 1)
-            },
-            PendingConfirmationCount = pendingConfirmation,
-            QuickStats = new QuickStatsModel
-            {
-                FollowUpRatio = (decimal)Math.Round(followupRatio, 1),
-                OnlineBookingPercentage = (decimal)Math.Round(onlineRatio, 1),
-                NoShowPercentage = (decimal)Math.Round(noShowRatio, 1),
-                UncollectedToday = uncollectedToday,
-                RemindersIn24Hours = remindersIn24h,
-                WhatsAppMessagesThisMonth = whatsappThisMonth
-            }
+            NextAppointment = mapper.Map<AppointmentModel?>(upcoming
+                .Where(a => a.Status != (int)AppointmentStatus.WithDoctor && today.ToDateTime(a.TimeSlot) >= now)
+                .MinBy(a => a.TimeSlot)),
+            UpcomingToday = mapper.Map<List<AppointmentModel>>(upcoming.Take(ListSize)),
+            PendingOnline = mapper.Map<List<AppointmentModel>>(pending),
+            PendingOnlineCount = pendingCount,
+            Activity = await dashboardRepository.GetActivityAsync(doctorId, ListSize),
+            PendingReminders = pendingReminders,
+            WhatsAppMessagesThisMonth = sentThisMonth
         };
     }
 
-    public async Task<IEnumerable<BookingTrendModel>> GetBookingTrendAsync(int doctorId, int days = 14)
+    private static DashboardTodayModel Summarize(List<Core.Entities.Appointment> todays, int remaining)
     {
-        days = Math.Clamp(days, 1, 90);
-        var today = ClinicClock.Today;
-        var startDate = today.AddDays(1 - days); // today is the last of the days
+        // Nobody owes a fee for a visit that didn't happen
+        var active = todays
+            .Where(a => (AppointmentStatus)a.Status is not (AppointmentStatus.Cancelled or AppointmentStatus.NoShow))
+            .ToList();
 
-        var appointments = await _appointmentRepo
-            .FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate >= startDate && a.AppointmentDate <= today)
-            .ToListAsync();
-
-        var trend = new List<BookingTrendModel>();
-        for (var i = 0; i < days; i++)
+        return new DashboardTodayModel
         {
-            var date = startDate.AddDays(i);
-            trend.Add(new BookingTrendModel
-            {
-                Date = date,
-                Count = appointments.Count(a => a.AppointmentDate == date)
-            });
-        }
+            Total = active.Count,
+            Completed = active.Count(a => a.Status == (int)AppointmentStatus.Completed),
+            Remaining = remaining,
+            Waiting = active.Count(a => a.Status == (int)AppointmentStatus.CheckedIn),
+            Collected = todays.Where(a => a.PaymentStatus == (int)PaymentStatus.Paid).Sum(a => a.FeeAmount ?? 0),
+            Uncollected = active.Where(a => a.PaymentStatus == (int)PaymentStatus.Unpaid).Sum(a => a.FeeAmount ?? 0)
+        };
+    }
 
-        return trend;
+    private static int QueueRank(int status) => QueueOrder.IndexOf((AppointmentStatus)status);
+
+    private static List<DashboardPointModel> FillGaps(IEnumerable<DateOnly> dates, List<DashboardPointModel> points)
+    {
+        var values = points.ToDictionary(p => p.Date, p => p.Value);
+        return dates.Select(d => new DashboardPointModel { Date = d, Value = values.GetValueOrDefault(d) }).ToList();
     }
 }
