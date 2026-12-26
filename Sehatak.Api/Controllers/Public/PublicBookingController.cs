@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Unit;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Models;
@@ -24,14 +26,15 @@ public class PublicBookingController : ControllerBase
     /// Patient creates a booking from the public page.
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting(RateLimitPolicies.PublicBooking)]
     public async Task<IActionResult> CreateBooking([FromBody] PublicBookingModel model)
     {
-        // Resolve doctor from branch
-        var branches = await _unit.BranchService.GetByIdAsync(model.BranchId);
-        if (branches == null)
-            return NotFound(ApiResponse<object>.Fail("BRANCH_NOT_FOUND", "Branch not found."));
+        var branch = await _unit.BranchService.GetByIdAsync(model.BranchId);
+        var doctor = await _unit.DoctorService.GetByIdAsync(branch!.FkDoctorId);
+        if (!doctor!.IsActive)
+            return NotFound(ApiResponse<object>.Fail("DOCTOR_NOT_FOUND", "Doctor not found."));
 
-        var appointmentModel = new AppointmentModel
+        var booking = await _unit.AppointmentService.CreateBookingAsync(new AppointmentModel
         {
             FkBranchId = model.BranchId,
             PatientName = model.PatientName,
@@ -40,11 +43,16 @@ public class PublicBookingController : ControllerBase
             TimeSlot = model.TimeSlot,
             VisitType = model.VisitType,
             BookingSource = BookingSource.Online,
-            PaymentMethod = PaymentMethod.Cash,
-            Status = AppointmentStatus.Pending
-        };
+            PaymentMethod = PaymentMethod.Cash
+        }, branch.FkDoctorId, isOnline: true);
 
-        var result = await _unit.AppointmentService.CreateBookingAsync(appointmentModel, branches.FkDoctorId);
-        return Ok(ApiResponse<AppointmentModel>.Success(result));
+        return Ok(ApiResponse<PublicBookingResultModel>.Success(new PublicBookingResultModel
+        {
+            AppointmentDate = booking.AppointmentDate,
+            TimeSlot = booking.TimeSlot,
+            VisitType = booking.VisitType,
+            Status = booking.Status,
+            FeeAmount = booking.FeeAmount
+        }));
     }
 }

@@ -9,6 +9,7 @@ public interface IAuthService
     Task<ApiResponse<TokenModel>> LoginAsync(LoginModel model);
     Task<ApiResponse<TokenModel>> LoginAssistantAsync(LoginModel model);
     ApiResponse<TokenModel> LoginAdmin(LoginModel model);
-    Task<ApiResponse<TokenModel>> RefreshTokenAsync(string token, string refreshToken);
+    Task<TokenModel> RefreshTokenAsync(string refreshToken);
+    Task LogoutAsync(string refreshToken);
     Task<bool> IsSlugAvailableAsync(string slug);
 }

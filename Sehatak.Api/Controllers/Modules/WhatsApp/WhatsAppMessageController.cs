@@ -23,4 +23,14 @@ public class WhatsAppMessageController : GenericBaseController<Core.Entities.Wha
         var (sent, limit) = await _whatsAppService.GetMonthlyUsageAsync(GetDoctorId());
         return Ok(ApiResponse<object>.Success(new { sent, limit }));
     }
+
+    // The rows are the log of what was really sent, so nobody writes them by hand.
+    [HttpPost]
+    public override Task<IActionResult> Post([FromBody] WhatsAppMessageModel dto) => Task.FromResult<IActionResult>(Forbid());
+
+    [HttpPut]
+    public override Task<IActionResult> Put([FromBody] WhatsAppMessageModel dto) => Task.FromResult<IActionResult>(Forbid());
+
+    [HttpDelete("{id}")]
+    public override Task<IActionResult> Delete(int id) => Task.FromResult<IActionResult>(Forbid());
 }

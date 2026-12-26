@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sehatak.Api.Controllers.GenericBase;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Subscription;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
@@ -10,46 +12,39 @@ namespace Sehatak.Api.Controllers.Modules.Subscription;
 [Route("api/subscriptions")]
 public class SubscriptionController : GenericBaseController<Core.Entities.Subscription, SubscriptionModel, ISubscriptionService, BaseFilterParams>
 {
-    private readonly ISubscriptionService _subscriptionService;
+    private static readonly ImageRules ReceiptRules = new(5 * 1024 * 1024, AllowWebP: false, IsPrivate: true);
 
-    public SubscriptionController(ISubscriptionService service) : base(service)
+    private readonly ISubscriptionService _subscriptionService;
+    private readonly IFileStorageService _fileStorage;
+
+    public SubscriptionController(ISubscriptionService service, IFileStorageService fileStorage) : base(service)
     {
         _subscriptionService = service;
+        _fileStorage = fileStorage;
     }
 
     [HttpGet("current")]
     public async Task<IActionResult> GetCurrentSubscription()
     {
         var result = await _subscriptionService.GetCurrentSubscriptionAsync(GetDoctorId());
-        return Ok(ApiResponse<SubscriptionModel>.Success(result));
+        return Ok(ApiResponse<SubscriptionModel?>.Success(result));
+    }
+
+    [HttpGet("plans")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetPlans()
+    {
+        var result = await _subscriptionService.GetPlansAsync();
+        return Ok(ApiResponse<IEnumerable<SubscriptionPlanModel>>.Success(result));
     }
 
     [HttpPost("upload-receipt")]
-    public async Task<IActionResult> UploadReceipt(IFormFile file)
+    public async Task<IActionResult> UploadReceipt(IFormFile file, [FromForm] PaymentRequestModel request)
     {
-        if (file == null || file.Length == 0)
-            return BadRequest(ApiResponse<string>.Fail("COMMON.FILE_REQUIRED", "Receipt image is required."));
-
-        if (file.Length > 5 * 1024 * 1024)
-            return BadRequest(ApiResponse<string>.Fail("COMMON.FILE_TOO_LARGE", "Receipt must be under 5 MB."));
-
-        var allowedTypes = new[] { "image/jpeg", "image/png" };
-        if (!allowedTypes.Contains(file.ContentType))
-            return BadRequest(ApiResponse<string>.Fail("COMMON.INVALID_FILE_TYPE", "Only JPG and PNG are allowed."));
-
-        var fileName = $"receipts/{GetDoctorId()}/{Guid.NewGuid()}{Path.GetExtension(file.FileName)}";
-        var uploadsPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads");
-        var filePath = Path.Combine(uploadsPath, fileName);
-
-        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-
-        using var stream = new FileStream(filePath, FileMode.Create);
-        await file.CopyToAsync(stream);
-
-        var receiptUrl = $"/uploads/{fileName}";
-        await _subscriptionService.UploadReceiptAsync(GetDoctorId(), receiptUrl);
-
-        return Ok(ApiResponse<string>.Success(receiptUrl));
+        await using var content = file.OpenReadStream();
+        var path = await _fileStorage.SaveImageAsync(content, $"receipts/{GetDoctorId()}", ReceiptRules);
+        await _subscriptionService.SubmitPaymentAsync(GetDoctorId(), request, path);
+        return Ok(ApiResponse<bool>.Success(true));
     }
 
     // Doctors must not change their own plan or status through the generic endpoints.
@@ -66,6 +61,6 @@ public class SubscriptionController : GenericBaseController<Core.Entities.Subscr
     public async Task<IActionResult> GetPlanLimits()
     {
         var result = await _subscriptionService.GetPlanLimitsUsageAsync(GetDoctorId());
-        return Ok(ApiResponse<object>.Success(result));
+        return Ok(ApiResponse<PlanLimitsUsageModel?>.Success(result));
     }
 }

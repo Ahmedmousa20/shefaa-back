@@ -102,6 +102,9 @@ public class AdminService : IAdminService
                 BillingCycle = (BillingCycle)s.BillingCycle,
                 Status = (SubscriptionStatus)s.Status,
                 HasReceipt = s.ReceiptImageUrl != null,
+                RequestedPlan = (SubscriptionPlan?)s.RequestedPlan,
+                RequestedBillingCycle = (BillingCycle?)s.RequestedBillingCycle,
+                PaymentMethod = s.PaymentMethod,
                 ActivatedAt = s.ActivatedAt,
                 ExpiresAt = s.ExpiresAt
             })
@@ -128,6 +131,8 @@ public class AdminService : IAdminService
         subscription.BillingCycle = (int)billingCycle;
         subscription.Status = (int)SubscriptionStatus.Active;
         subscription.ActivatedAt = now;
+        subscription.RequestedPlan = null;
+        subscription.RequestedBillingCycle = null;
         subscription.ExpiresAt = billingCycle == BillingCycle.Annual ? start.AddYears(1) : start.AddMonths(1);
 
         await _subscriptionRepo.SaveChangesAsync();
@@ -146,6 +151,8 @@ public class AdminService : IAdminService
             : SubscriptionStatus.Active;
 
         subscription.Status = (int)status;
+        subscription.RequestedPlan = null;
+        subscription.RequestedBillingCycle = null;
         await _subscriptionRepo.SaveChangesAsync();
     }
 

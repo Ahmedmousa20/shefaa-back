@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Sehatak.Api.Filters;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Models.SharedModels.Response;
 using Sehatak.Infrastructure.Persistence;
@@ -38,12 +39,28 @@ public class TenantResolutionMiddleware
                 return;
             }
 
+            // Assistants reach only the endpoints opened to them: bookings, the queue and patient files
+            var isAssistant = context.User.IsInRole(nameof(UserRole.Assistant));
+            if (isProtected && isAssistant && metadata!.GetMetadata<AssistantAllowedAttribute>() == null)
+            {
+                await RejectAsync(context, StatusCodes.Status403Forbidden,
+                    "AUTH.FORBIDDEN", "Only the doctor can do this.");
+                return;
+            }
+
             var doctorIdClaim = context.User.FindFirst("DoctorId")?.Value;
             if (int.TryParse(doctorIdClaim, out var doctorId))
             {
                 // A token stays valid for hours, so a deactivated doctor is stopped here
                 if (isProtected && !await dbContext.Doctors.IgnoreQueryFilters()
                         .AnyAsync(d => d.Id == doctorId && d.IsActive))
+                {
+                    await RejectAsync(context, StatusCodes.Status401Unauthorized,
+                        "AUTH.ACCOUNT_INACTIVE", "Account is inactive.");
+                    return;
+                }
+
+                if (isProtected && isAssistant && !await IsActiveAssistantAsync(context, dbContext, doctorId))
                 {
                     await RejectAsync(context, StatusCodes.Status401Unauthorized,
                         "AUTH.ACCOUNT_INACTIVE", "Account is inactive.");
@@ -62,6 +79,12 @@ public class TenantResolutionMiddleware
 
         await _next(context);
     }
+
+    private static async Task<bool> IsActiveAssistantAsync(
+        HttpContext context, ApplicationDbContext dbContext, int doctorId) =>
+        int.TryParse(context.User.FindFirst("AssistantId")?.Value, out var assistantId)
+        && await dbContext.Assistants.IgnoreQueryFilters()
+            .AnyAsync(a => a.Id == assistantId && a.FkDoctorId == doctorId && a.IsActive);
 
     private static Task RejectAsync(HttpContext context, int statusCode, string messageKey, string message)
     {

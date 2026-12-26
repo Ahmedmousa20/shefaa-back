@@ -49,6 +49,14 @@ public class Appointment : TransactionEntityBase
     [Column("fee_amount")]
     public decimal? FeeAmount { get; set; }
 
+    /// <summary>Length of the visit when it was booked, so a later change of the branch durations doesn't move it.</summary>
+    [Column("duration_minutes")]
+    public int DurationMinutes { get; set; } = 20;
+
+    /// <summary>False for a walk-in without a slot, which joins the queue and blocks no time.</summary>
+    [Column("reserves_slot")]
+    public bool ReservesSlot { get; set; } = true;
+
     // Navigation
     [ForeignKey("FkPatientId")]
     public Patient? Patient { get; set; }

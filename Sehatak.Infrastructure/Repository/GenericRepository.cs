@@ -44,6 +44,16 @@ public class GenericRepository<TEntity>(ApplicationDbContext context) : IGeneric
         _dbSet.Remove(entity);
     }
 
+    public Task<List<TEntity>> ListAsync(Expression<Func<TEntity, bool>> expression) =>
+        FindByCondition(expression).ToListAsync();
+
+    public Task<TEntity?> FirstOrDefaultAsync(Expression<Func<TEntity, bool>> expression) =>
+        FindByCondition(expression).FirstOrDefaultAsync();
+
+    public Task<bool> AnyAsync(Expression<Func<TEntity, bool>> expression) => _dbSet.AnyAsync(expression);
+
+    public Task<int> CountAsync(Expression<Func<TEntity, bool>> expression) => _dbSet.CountAsync(expression);
+
     public async Task<int> SaveChangesAsync()
     {
         return await context.SaveChangesAsync();

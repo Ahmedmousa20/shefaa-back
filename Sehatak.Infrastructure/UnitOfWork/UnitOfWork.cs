@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Sehatak.Infrastructure.Persistence;
 using Sehatak.Infrastructure.Repository;
@@ -50,6 +51,28 @@ public class UnitOfWork(ApplicationDbContext context) : IUnitOfWork
             await _transaction.DisposeAsync();
             _transaction = null;
         }
+    }
+
+    public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> work, string? lockName = null)
+    {
+        // Already inside a transaction: join it. PostgreSQL keeps the lock until that transaction ends.
+        if (context.Database.CurrentTransaction != null)
+        {
+            await LockAsync(lockName);
+            return await work();
+        }
+
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await LockAsync(lockName);
+        var result = await work();
+        await transaction.CommitAsync();
+        return result;
+    }
+
+    private async Task LockAsync(string? lockName)
+    {
+        if (lockName != null)
+            await context.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName}, 0))");
     }
 
     public void Dispose()

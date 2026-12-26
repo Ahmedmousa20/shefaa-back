@@ -9,8 +9,10 @@ public class SubscriptionModel
     public SubscriptionPlan Plan { get; set; }
     public BillingCycle BillingCycle { get; set; }
     public SubscriptionStatus Status { get; set; }
-    public string? ReceiptImageUrl { get; set; }
+    public bool HasReceipt { get; set; }
     public string? PaymentMethod { get; set; }
+    public SubscriptionPlan? RequestedPlan { get; set; }
+    public BillingCycle? RequestedBillingCycle { get; set; }
     public DateTime? ActivatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
     public DateTime CreationDate { get; set; }

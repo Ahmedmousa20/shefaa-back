@@ -34,6 +34,9 @@ public class AdminSubscriptionModel
     public BillingCycle BillingCycle { get; set; }
     public SubscriptionStatus Status { get; set; }
     public bool HasReceipt { get; set; }
+    public SubscriptionPlan? RequestedPlan { get; set; }
+    public BillingCycle? RequestedBillingCycle { get; set; }
+    public string? PaymentMethod { get; set; }
     public DateTime? ActivatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
 }

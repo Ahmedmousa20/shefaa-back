@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sehatak.Api.Controllers.GenericBase;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Appointment;
 using Sehatak.Core.Enums;
 using Sehatak.Core.FilterParams;
@@ -9,6 +11,7 @@ using Sehatak.Core.Models.SharedModels.Response;
 namespace Sehatak.Api.Controllers.Modules.Appointment;
 
 [Route("api/appointments")]
+[AssistantAllowed]
 public class AppointmentController : GenericBaseController<Core.Entities.Appointment, AppointmentModel, IAppointmentService, AppointmentFilterParams>
 {
     private readonly IAppointmentService _appointmentService;
@@ -16,6 +19,13 @@ public class AppointmentController : GenericBaseController<Core.Entities.Appoint
     public AppointmentController(IAppointmentService service) : base(service)
     {
         _appointmentService = service;
+    }
+
+    [HttpPost("confirm/{id}")]
+    public async Task<IActionResult> Confirm(int id)
+    {
+        await _appointmentService.TransitionStatusAsync(id, AppointmentStatus.Confirmed);
+        return Ok(ApiResponse<bool>.Success(true));
     }
 
     [HttpPost("check-in/{id}")]
@@ -54,11 +64,16 @@ public class AppointmentController : GenericBaseController<Core.Entities.Appoint
     }
 
     [HttpPost("prioritize/{id}")]
-    public async Task<IActionResult> Prioritize(int id)
+    public async Task<IActionResult> Prioritize(int id, [FromQuery] bool urgent = true)
     {
-        var appointment = await _appointmentService.GetByIdAsync(id);
-        if (appointment == null) return NotFound();
-        // Toggle urgent flag is handled by a dedicated method or by updating the model
+        await _appointmentService.SetUrgentAsync(id, urgent);
+        return Ok(ApiResponse<bool>.Success(true));
+    }
+
+    [HttpPost("collect-fee/{id}")]
+    public async Task<IActionResult> CollectFee(int id)
+    {
+        await _appointmentService.CollectFeeAsync(id);
         return Ok(ApiResponse<bool>.Success(true));
     }
 
@@ -77,19 +92,25 @@ public class AppointmentController : GenericBaseController<Core.Entities.Appoint
     }
 
     [HttpGet("available-slots")]
-    public async Task<IActionResult> GetAvailableSlots([FromQuery] int branchId, [FromQuery] string date)
+    public async Task<IActionResult> GetAvailableSlots(
+        [FromQuery] int branchId, [FromQuery] string date, [FromQuery] VisitType visitType = VisitType.Consultation)
     {
         if (!DateOnly.TryParse(date, out var parsedDate))
             return BadRequest(ApiResponse<string>.Fail("COMMON.INVALID_DATE", "Invalid date format. Use yyyy-MM-dd."));
 
-        var slots = await _appointmentService.GetAvailableSlotsAsync(branchId, parsedDate);
+        var slots = await _appointmentService.GetAvailableSlotsAsync(
+            branchId, parsedDate, visitType, GetDoctorId(), isOnline: false);
         return Ok(ApiResponse<List<string>>.Success(slots));
     }
 
     [HttpPost]
     public override async Task<IActionResult> Post([FromBody] AppointmentModel dto)
     {
-        var result = await _appointmentService.CreateBookingAsync(dto, GetDoctorId());
+        var result = await _appointmentService.CreateBookingAsync(dto, GetDoctorId(), isOnline: false);
         return Ok(result);
     }
+
+    [Authorize(Roles = nameof(UserRole.Doctor))]
+    [HttpDelete("{id}")]
+    public override Task<IActionResult> Delete(int id) => base.Delete(id);
 }

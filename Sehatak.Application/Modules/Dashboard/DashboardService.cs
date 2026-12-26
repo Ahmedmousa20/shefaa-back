@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Sehatak.Core.Common;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Models.Dashboard;
@@ -27,8 +28,8 @@ public class DashboardService : IDashboardService
 
     public async Task<DashboardOverviewModel> GetOverviewAsync(int doctorId)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var monthStart = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var today = ClinicClock.Today;
+        var monthStart = ClinicClock.MonthStartUtc;
 
         // Today's appointments
         var todayAppointments = await _appointmentRepo
@@ -93,7 +94,7 @@ public class DashboardService : IDashboardService
 
         // WhatsApp messages this month
         var whatsappThisMonth = await _whatsappRepo
-            .FindByCondition(m => m.FkDoctorId == doctorId && m.CreationDate >= monthStart)
+            .FindByCondition(m => m.FkDoctorId == doctorId && m.SentAt >= monthStart)
             .CountAsync();
 
         var bookingTrend = await GetBookingTrendAsync(doctorId);
@@ -160,14 +161,16 @@ public class DashboardService : IDashboardService
 
     public async Task<IEnumerable<BookingTrendModel>> GetBookingTrendAsync(int doctorId, int days = 14)
     {
-        var startDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-days));
+        days = Math.Clamp(days, 1, 90);
+        var today = ClinicClock.Today;
+        var startDate = today.AddDays(1 - days); // today is the last of the days
 
         var appointments = await _appointmentRepo
-            .FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate >= startDate)
+            .FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate >= startDate && a.AppointmentDate <= today)
             .ToListAsync();
 
         var trend = new List<BookingTrendModel>();
-        for (var i = 0; i <= days; i++)
+        for (var i = 0; i < days; i++)
         {
             var date = startDate.AddDays(i);
             trend.Add(new BookingTrendModel

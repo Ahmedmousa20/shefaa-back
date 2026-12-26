@@ -1,6 +1,10 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Unit;
+using Sehatak.Core.Enums;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.Public;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -38,7 +42,7 @@ public class PublicDoctorController : ControllerBase
         var qualifications = await _unit.DoctorService.GetQualificationsAsync(doctor.Id);
         var services = await _unit.DoctorService.GetServicesAsync(doctor.Id);
 
-        var branchList = branches.ToList();
+        var branchList = branches.Where(b => b.IsActive).ToList();
 
         var profile = new PublicDoctorProfileModel
         {
@@ -107,14 +111,19 @@ public class PublicDoctorController : ControllerBase
     /// Get available time slots for a branch on a specific date.
     /// </summary>
     [HttpGet("{slug}/slots")]
-    public async Task<IActionResult> GetAvailableSlots(string slug, [FromQuery] int branchId, [FromQuery] string date)
+    [EnableRateLimiting(RateLimitPolicies.PublicRead)]
+    public async Task<IActionResult> GetAvailableSlots(string slug, [FromQuery] int branchId, [FromQuery] string date,
+        [FromQuery] VisitType visitType = VisitType.Consultation)
     {
         var doctor = await _unit.DoctorService.GetBySlugAsync(slug);
         if (doctor == null)
             return NotFound(ApiResponse<object>.Fail("DOCTOR_NOT_FOUND", "Doctor not found."));
 
-        var parsedDate = DateOnly.Parse(date);
-        var slots = await _unit.AppointmentService.GetAvailableSlotsAsync(branchId, parsedDate);
+        if (!DateOnly.TryParse(date, CultureInfo.InvariantCulture, out var parsedDate))
+            return BadRequest(ApiResponse<object>.Fail("COMMON.INVALID_DATE", "Invalid date format. Use yyyy-MM-dd."));
+
+        var slots = await _unit.AppointmentService.GetAvailableSlotsAsync(
+            branchId, parsedDate, visitType, doctor.Id, isOnline: true);
 
         return Ok(ApiResponse<List<string>>.Success(slots));
     }

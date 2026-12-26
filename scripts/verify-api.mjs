@@ -1,0 +1,214 @@
+// End-to-end checks of the booking, permission and plan rules against a running API.
+// It creates doctors, patients and bookings, so point it at a separate database, never at real data.
+//   node scripts/verify-api.mjs http://localhost:52700
+// ADMIN_EMAIL and ADMIN_PASSWORD must match the Admin section that API runs with.
+const base = process.argv[2];
+if (!base) throw new Error('Usage: node scripts/verify-api.mjs <api url>');
+
+const run = Date.now().toString(36);
+let passed = 0;
+const failures = [];
+const check = (name, ok, detail) => {
+  if (ok) passed++;
+  else failures.push(name);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` -> ${JSON.stringify(detail)}`}`);
+};
+
+async function call(method, path, { token, body, form } = {}) {
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${base}/api/${path}`, { method, headers, body: form ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  const text = await response.text();
+  let json;
+  try { json = JSON.parse(text); } catch { json = undefined; }
+  return { status: response.status, json, data: json?.data ?? json, key: json?.error?.messageKey };
+}
+
+// Cairo dates, the same as the API
+const cairo = (days = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(Date.now() + days * 864e5);
+const weekday = date => new Date(`${date}T12:00:00Z`).getUTCDay();
+const nextDay = (from, wanted) => { for (let i = from; ; i++) if (wanted(weekday(cairo(i)))) return cairo(i); };
+const openDate = nextDay(1, d => d !== 5);
+const friday = nextDay(1, d => d === 5);
+const PASSWORD = `Pass-${run}`;
+
+async function register(name, overrides = {}) {
+  const body = {
+    displayName: `د. اختبار ${name}`, specialtyId: 1, mobile: '01012345678', email: `${name}-${run}@example.com`, password: PASSWORD,
+    clinicName: 'عيادة الاختبار', consultationFee: 300, followupFee: 150, slug: `${name}-${run}`, pageTemplate: 0,
+    workingDays: [0, 1, 2, 3, 4, 5, 6].map(dayOfWeek => ({ dayOfWeek, isActive: dayOfWeek !== 6, fromTime: '05:00 PM', toTime: '10:00 PM' })),
+    ...overrides,
+  };
+  return { body, result: await call('POST', 'auth/register', { body }) };
+}
+
+// ── Sign-up ──
+const a = await register('a');
+check('sign-up works', a.result.data?.token, a.result);
+const A = a.result.data.token;
+const slug = a.body.slug;
+const b = await register('b');
+const B = b.result.data.token;
+check('sign-up refuses a bad link', (await register('c', { slug: '-Bad Slug' })).result.status === 400);
+const badHours = { workingDays: [{ dayOfWeek: 0, isActive: true, fromTime: '10:00 PM', toTime: '05:00 PM' }] };
+check('sign-up refuses an end before the start', (await register('d', badHours)).result.key === 'BRANCH.INVALID_HOURS');
+check('a refused sign-up leaves no account', (await call('GET', `auth/check-slug/d-${run}`)).data === true);
+check('a taken link shows as taken', (await call('GET', `auth/check-slug/${slug}`)).data === false);
+
+const branch = (await call('GET', 'branches', { token: A })).data[0];
+const online = (mobile, date, timeSlot, extra = {}) => call('POST', 'public/bookings', {
+  body: { patientName: 'مريض تجريبي', patientMobile: mobile, branchId: branch.id, appointmentDate: date, timeSlot, visitType: 0, ...extra } });
+const clinic = (token, body) => call('POST', 'appointments', { token, body: {
+  patientName: 'مريض العيادة', patientMobile: '01155550000', fkBranchId: branch.id, appointmentDate: openDate, visitType: 0, bookingSource: 1, ...body } });
+
+// ── Slots and booking ──
+const slots = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+check('15 slots of 20 minutes, from 5 to 10 PM', slots.length === 15 && slots[0] === '05:00 PM' && slots.at(-1) === '09:40 PM', slots);
+check('no slots on a day off', (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${friday}`)).data.length === 0);
+check("another doctor's link can't read this branch", (await call('GET', `public/doctors/${b.body.slug}/slots?branchId=${branch.id}&date=${openDate}`)).status === 404);
+
+const race = await Promise.all(['01100000001', '01100000002', '01100000003', '01100000004'].map(m => online(m, openDate, '17:00:00')));
+check('4 simultaneous bookings of one slot: exactly one wins', race.filter(r => r.status === 200).length === 1
+  && race.filter(r => r.key === 'BOOKING.SLOT_TAKEN').length === 3, race.map(r => [r.status, r.key]));
+check('an online booking waits for approval by default', race.find(r => r.status === 200)?.data.status === 0);
+check('the public answer carries no patient data', !JSON.stringify(race.find(r => r.status === 200)?.json).match(/patient|mobile/i));
+const left = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+check('a taken slot is no longer offered', left.length === 14 && !left.includes('05:00 PM'), left);
+
+const refused = async (name, key, request) => { const r = await request; check(name, r.status === 400 && r.key === key, [r.status, r.json]); };
+await refused('refuses a day off', 'BOOKING.DAY_CLOSED', clinic(A, { appointmentDate: friday, timeSlot: '17:00:00' }));
+await refused('refuses a past date', 'BOOKING.DATE_NOT_ALLOWED', clinic(A, { appointmentDate: '2020-01-05', timeSlot: '17:00:00' }));
+await refused('refuses a time outside the hours', 'BOOKING.OUTSIDE_HOURS', clinic(A, { timeSlot: '03:07:00' }));
+await refused('refuses a phone booking without a time', 'BOOKING.TIME_REQUIRED', clinic(A, {}));
+await refused("refuses 'online' as the clinic's own source", 'BOOKING.INVALID_SOURCE', clinic(A, { bookingSource: 0, timeSlot: '18:00:00' }));
+await refused('refuses a bad mobile number', 'BOOKING.INVALID_MOBILE', clinic(A, { patientMobile: '12345', timeSlot: '18:00:00' }));
+await refused('patients: refuses a date after the 14 days', 'BOOKING.DATE_NOT_ALLOWED',
+  online('01100000005', nextDay(15, d => d !== 5), '17:00:00'));
+
+await call('PUT', 'doctor-settings/booking', { token: A, body: { autoConfirmOnline: true, bookingWindowDays: 30 } });
+const later = await online('01100000005', nextDay(15, d => d !== 5), '17:00:00');
+check('settings: longer window and automatic confirmation apply', later.status === 200 && later.data.status === 1, later.json);
+check('settings: refuses 0 days', (await call('PUT', 'doctor-settings/booking', { token: A, body: { bookingWindowDays: 0 } })).status === 400);
+
+// ── Status order ──
+const step = (action, id, token = A) => call('POST', `appointments/${action}/${id}`, { token });
+const list = async token => (await call('GET', 'appointments', { token })).data;
+const pending = (await list(A)).find(x => x.status === 0);
+check('pending can’t be checked in', (await step('check-in', pending.id)).key === 'BOOKING.INVALID_TRANSITION');
+const edited = await call('PUT', 'appointments', { token: A, body: { ...pending, status: 4, notes: 'ملاحظة' } });
+check('an edit saves the notes and can’t change the status', edited.data.status === 0 && edited.data.notes === 'ملاحظة', edited.json);
+for (const action of ['confirm', 'check-in', 'start-exam', 'complete']) {
+  const r = await step(action, pending.id);
+  check(`${action} works in order`, r.status === 200, r.json);
+}
+check('completed can’t be cancelled', (await step('cancel', pending.id)).status === 400);
+
+const phone = await clinic(A, { timeSlot: '18:00:00' });
+check("the clinic's own booking is confirmed", phone.data.status === 1, phone.json);
+const moved = await call('PUT', 'appointments', { token: A, body: { ...phone.data, timeSlot: '17:00:00' } });
+check('can’t move onto a taken slot', moved.key === 'BOOKING.SLOT_TAKEN', moved.json);
+check('can move to a free slot', (await call('PUT', 'appointments', { token: A, body: { ...phone.data, timeSlot: '18:20:00' } })).data.timeSlot === '18:20:00');
+await step('cancel', phone.data.id);
+check('a cancelled slot is free again', (await clinic(A, { timeSlot: '18:20:00', patientMobile: '01155550001' })).status === 200);
+
+const today = cairo();
+if (weekday(today) === 5) console.log('skip walk-in checks: today is a day off');
+else {
+  const walkIns = [];
+  for (const m of ['01200000001', '01200000002']) walkIns.push(await clinic(A, { bookingSource: 2, appointmentDate: today, patientMobile: m }));
+  check('two walk-ins without a time join today', walkIns.every(r => r.status === 200), walkIns.map(r => r.json));
+  for (const w of walkIns) await step('check-in', w.data.id);
+  await step('prioritize', walkIns[1].data.id);
+  const queue = (await call('GET', 'appointments/queue/today', { token: A })).data;
+  check('the urgent patient is first in the waiting column', queue.waiting[0].id === walkIns[1].data.id && queue.waiting.length === 2, queue.waiting);
+  await step('collect-fee', walkIns[0].data.id);
+  check('the fee is marked as paid', (await list(A)).find(x => x.id === walkIns[0].data.id).paymentStatus === 1);
+}
+
+// ── Tenant isolation ──
+check("another doctor can't confirm this appointment", (await step('cancel', pending.id, B)).status === 404);
+check("another doctor can't book in this branch", (await clinic(B, { timeSlot: '19:00:00' })).status === 404);
+check('another doctor sees no patients', (await call('GET', 'patients', { token: B })).data.length === 0);
+
+// ── Trial limits and mass assignment ──
+const newBranch = { name: 'فرع تاني', isActive: true, consultationFee: 100, followupFee: 50, consultationDuration: 20, followupDuration: 20 };
+check('trial: second branch refused', (await call('POST', 'branches', { token: A, body: newBranch })).key === 'PLAN.LIMIT_REACHED');
+check('refuses a duration of 0', (await call('PUT', 'branches', { token: A, body: { ...branch, consultationDuration: 0 } })).status === 400);
+const me = (await call('GET', 'doctors', { token: A })).data[0];
+await call('PUT', 'doctors', { token: A, body: { ...me, bio: 'نبذة', trialEndDate: '2099-01-01T00:00:00Z', slug: 'stolen', isActive: false } });
+const after = (await call('GET', 'doctors', { token: A })).data[0];
+check('a profile update can’t extend the trial, move the link or change the state',
+  after.trialEndDate === me.trialEndDate && after.slug === me.slug && after.isActive && after.bio === 'نبذة', after);
+check('a doctor can’t delete the account row', (await call('DELETE', `doctors/${me.id}`, { token: A })).status === 403);
+check('nobody can write a WhatsApp log row', (await call('POST', 'whatsapp-messages', { token: A, body: { status: 'sent' } })).status === 403);
+const fill = await Promise.all(Array.from({ length: 34 }, (_, i) =>
+  call('POST', 'patients', { token: B, body: { name: `مريض ${i}`, mobile: `0100000${String(i).padStart(4, '0')}` } })));
+check('trial: exactly 30 of 34 simultaneous patients are added', fill.filter(r => r.status === 200).length === 30, fill.map(r => r.status));
+
+// ── Uploads and payment ──
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)]);
+const upload = (content, name, type, fields = {}) => {
+  const form = new FormData();
+  form.append('file', new Blob([content], { type }), name);
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  return form;
+};
+const html = await call('PUT', 'doctors/photo', { token: A, form: upload('<script>alert(1)</script>', 'x.html', 'image/png') });
+check('refuses HTML sent as an image', html.key === 'FILE.INVALID_TYPE', html.json);
+const photo = await call('PUT', 'doctors/photo', { token: A, form: upload(png, 'x.html', 'image/png') });
+check('names the photo by its content', /^\/uploads\/doctors\/.+\.png$/.test(photo.data), photo.json);
+check('serves the photo', (await fetch(base + photo.data)).status === 200);
+const large = new Uint8Array(4 * 1024 * 1024 + 1); large.set(png);
+check('refuses a photo over 4 MB', (await call('PUT', 'doctors/photo', { token: A, form: upload(large, 'x.png', 'image/png') })).key === 'FILE.TOO_LARGE');
+
+check('plans come from the database', (await call('GET', 'subscriptions/plans')).data.map(p => p.priceMonthly).join() === '499,999,2499');
+const receipt = fields => call('POST', 'subscriptions/upload-receipt', { token: A, form: upload(png, 'r.png', 'image/png', fields) });
+check('refuses a receipt without a plan', (await receipt({})).status === 400);
+const paid = await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
+check('accepts a receipt for Pro', paid.status === 200, paid.json);
+const usage = (await call('GET', 'subscriptions/plan-limits', { token: A })).data;
+check('the trial limits stay until the review', usage.plan === 0 && usage.branches.limit === 1, usage);
+
+const adminLogin = await call('POST', 'auth/login-admin', { body: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } });
+const ADMIN = adminLogin.data?.token;
+check('admin signs in', ADMIN, adminLogin.json);
+const review = (await call('POST', 'admin/subscriptions/GetWithPaging', { token: ADMIN, body: { pageNumber: 1, pageSize: 50 } })).data.list.find(s => s.doctorEmail === a.body.email);
+check('the admin sees what was asked for', review.requestedPlan === 2 && review.paymentMethod === 'instapay', review);
+check('the admin opens the receipt', (await call('GET', `admin/subscriptions/${review.id}/receipt`, { token: ADMIN })).status === 200);
+check('a doctor can’t open it', (await call('GET', `admin/subscriptions/${review.id}/receipt`, { token: A })).status === 403);
+await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
+check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
+
+// ── Assistant ──
+const assistantBody = { name: 'مساعد', email: `assistant-${run}@example.com`, password: PASSWORD, isActive: true };
+const created = await call('POST', 'assistants', { token: A, body: assistantBody });
+check('the doctor adds an assistant', created.status === 200, created.json);
+const signIn = await call('POST', 'auth/login-assistant', { body: { email: assistantBody.email, password: PASSWORD } });
+const S = signIn.data.token;
+check('assistant signs in', S && signIn.data.role === 1, signIn.json);
+for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches'])
+  check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
+check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'subscriptions/current',
+  'page-sections/by-doctor', 'page-texts', 'portfolio-items', 'referrals', 'whatsapp-messages', 'dashboard/overview', 'branches/1'])
+  check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
+check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
+check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);
+
+// ── Sessions ──
+const refresh = refreshToken => call('POST', 'auth/refresh', { body: { refreshToken } });
+check('a made-up refresh token is refused', (await refresh('made-up')).status === 401);
+const renewed = await refresh(signIn.data.refreshToken);
+check('a real one renews the assistant as the assistant', renewed.data?.role === 1 && renewed.data.displayName === 'مساعد', renewed.json);
+check('it works only once', (await refresh(signIn.data.refreshToken)).status === 401);
+check('reusing it ends the newer session too', (await refresh(renewed.data.refreshToken)).status === 401);
+await call('PUT', 'assistants', { token: A, body: { ...created.data, isActive: false } });
+check('a deactivated assistant is stopped at once', (await call('GET', 'appointments', { token: S })).status === 401);
+check('no token gives 401 with an error body', (r => r.status === 401 && r.key === 'AUTH.UNAUTHORIZED')(await call('GET', 'patients')));
+
+let limited = false;
+for (let i = 0; i < 12 && !limited; i++) limited = (await call('POST', 'auth/login', { body: { email: a.body.email, password: 'wrong' } })).status === 429;
+check('repeated wrong passwords are slowed down', limited);
+
+console.log(`\n${passed} passed, ${failures.length} failed`);
+process.exitCode = failures.length ? 1 : 0;
