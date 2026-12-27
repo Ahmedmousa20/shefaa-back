@@ -28,4 +28,7 @@ public class AppointmentModel
     public string? PatientName { get; set; }
     public string? PatientMobile { get; set; }
     public string? BranchName { get; set; }
+
+    /// <summary>Only when adding: the patient agreed to receive WhatsApp messages.</summary>
+    public bool WhatsappOptIn { get; set; }
 }

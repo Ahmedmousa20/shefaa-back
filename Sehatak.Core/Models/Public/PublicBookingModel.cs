@@ -25,4 +25,6 @@ public class PublicBookingModel
 
     [Required]
     public VisitType VisitType { get; set; }
+
+    public bool WhatsappOptIn { get; set; }
 }

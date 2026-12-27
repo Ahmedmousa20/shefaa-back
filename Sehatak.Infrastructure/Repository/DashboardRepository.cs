@@ -118,14 +118,14 @@ public class DashboardRepository(ApplicationDbContext context) : IDashboardRepos
             })
             .ToListAsync();
 
-    public async Task<(int PendingReminders, int SentThisMonth)> GetMessagesAsync(int doctorId, DateOnly monthStart)
+    public async Task<(int RemindersLast24Hours, int SentThisMonth)> GetMessagesAsync(int doctorId, DateOnly monthStart)
     {
         var thisMonth = ClinicClock.StartUtc(monthStart);
         var messages = context.Set<WhatsAppMessage>().Where(m => m.FkDoctorId == doctorId);
 
         return (
-            await messages.CountAsync(m => m.SentAt == null && m.Status == "pending"
-                && m.MessageType == (int)WhatsAppMessageType.Reminder),
+            await messages.CountAsync(m => m.SentAt >= DateTime.UtcNow.AddHours(-24)
+                && (m.MessageType == (int)WhatsAppMessageType.Reminder || m.MessageType == (int)WhatsAppMessageType.ReminderSoon)),
             await messages.CountAsync(m => m.SentAt >= thisMonth));
     }
 

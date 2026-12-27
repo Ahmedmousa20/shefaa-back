@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IPatientRepository, PatientRepository>();
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IVisitRepository, VisitRepository>();
+        services.AddScoped<IWhatsAppMessageRepository, WhatsAppMessageRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
@@ -64,7 +65,7 @@ public static class DependencyInjection
         services.AddScoped<IAssistantService, AssistantService>();
         services.AddScoped<ISubscriptionService, SubscriptionService>();
         services.AddScoped<IWhatsAppService, WhatsAppService>();
-        services.AddSingleton<IWhatsAppSender, NotConnectedWhatsAppSender>();
+        AddWhatsAppSender(services, configuration);
         services.AddScoped<IReferralService, ReferralService>();
         services.AddScoped<IPortfolioItemService, PortfolioItemService>();
         services.AddScoped<IPageSectionService, PageSectionService>();
@@ -88,5 +89,22 @@ public static class DependencyInjection
         services.AddScoped<IUnit, Unit>();
 
         return services;
+    }
+
+    private static void AddWhatsAppSender(IServiceCollection services, IConfiguration configuration)
+    {
+        var options = configuration.GetSection("WhatsApp").Get<WhatsAppOptions>() ?? new WhatsAppOptions();
+        if (!options.IsComplete)
+        {
+            services.AddSingleton<IWhatsAppSender, NotConnectedWhatsAppSender>();
+            return;
+        }
+
+        services.AddSingleton(options);
+        services.AddHttpClient<IWhatsAppSender, MetaWhatsAppSender>(client => client.Timeout = TimeSpan.FromSeconds(20))
+            // Its log lines have the address with the number's id, once for each message
+            .RemoveAllLoggers();
+        services.AddScoped<IWhatsAppNotifier, WhatsAppNotifier>();
+        services.AddHostedService<WhatsAppBackgroundService>();
     }
 }

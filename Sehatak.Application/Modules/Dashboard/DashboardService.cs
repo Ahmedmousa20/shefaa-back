@@ -46,7 +46,7 @@ public class DashboardService(
         var revenue = FillGaps(months,
             await dashboardRepository.GetRevenueByMonthAsync(doctorId, firstMonth, monthStart.AddMonths(1)));
         var (pending, pendingCount) = await dashboardRepository.GetPendingOnlineAsync(doctorId, today, ListSize);
-        var (pendingReminders, sentThisMonth) = await dashboardRepository.GetMessagesAsync(doctorId, monthStart);
+        var (remindersLast24Hours, sentThisMonth) = await dashboardRepository.GetMessagesAsync(doctorId, monthStart);
 
         return new DashboardOverviewModel
         {
@@ -66,7 +66,7 @@ public class DashboardService(
             PendingOnline = mapper.Map<List<AppointmentModel>>(pending),
             PendingOnlineCount = pendingCount,
             Activity = await dashboardRepository.GetActivityAsync(doctorId, ListSize),
-            PendingReminders = pendingReminders,
+            RemindersLast24Hours = remindersLast24Hours,
             WhatsAppMessagesThisMonth = sentThisMonth
         };
     }

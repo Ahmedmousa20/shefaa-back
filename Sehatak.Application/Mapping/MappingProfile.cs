@@ -66,6 +66,7 @@ public class MappingProfile : Profile
                 s.ChronicDiseases != null ? s.ChronicDiseases.Select(cd => cd.DiseaseName).ToList() : new List<string>()));
         CreateMap<PatientModel, Patient>()
             .ForMember(d => d.PatientCode, opt => opt.Ignore())
+            .ForMember(d => d.WhatsappOptIn, opt => opt.Ignore())
             .ForMember(d => d.ChronicDiseases, opt => opt.Ignore())
             .ForMember(d => d.Doctor, opt => opt.Ignore());
 

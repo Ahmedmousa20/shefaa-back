@@ -24,5 +24,5 @@ public interface IDashboardRepository
 
     Task<List<DashboardActivityModel>> GetActivityAsync(int doctorId, int take);
 
-    Task<(int PendingReminders, int SentThisMonth)> GetMessagesAsync(int doctorId, DateOnly monthStart);
+    Task<(int RemindersLast24Hours, int SentThisMonth)> GetMessagesAsync(int doctorId, DateOnly monthStart);
 }

@@ -24,6 +24,10 @@ public class WhatsAppMessageController : GenericBaseController<Core.Entities.Wha
         return Ok(ApiResponse<object>.Success(new { sent, limit, isConnected = _whatsAppService.IsConnected }));
     }
 
+    [HttpGet]
+    public override async Task<IActionResult> GetAll() =>
+        Ok(ApiResponse<IEnumerable<WhatsAppMessageModel>>.Success(await _whatsAppService.GetByDoctorIdAsync(GetDoctorId())));
+
     // The rows are the log of what was really sent, so nobody writes them by hand.
     [HttpPost]
     public override Task<IActionResult> Post([FromBody] WhatsAppMessageModel dto) => Task.FromResult<IActionResult>(Forbid());

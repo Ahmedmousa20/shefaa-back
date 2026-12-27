@@ -22,7 +22,7 @@ public class DashboardOverviewModel
 
     public List<DashboardActivityModel> Activity { get; set; } = [];
 
-    public int PendingReminders { get; set; }
+    public int RemindersLast24Hours { get; set; }
     public int WhatsAppMessagesThisMonth { get; set; }
 }
 
