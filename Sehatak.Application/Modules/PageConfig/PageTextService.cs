@@ -20,22 +20,4 @@ public class PageTextService : GenericService<Core.Entities.PageText, PageTextMo
 
         return text == null ? null : _mapper.Map<PageTextModel>(text);
     }
-
-    public async Task InitializeDefaultTextsAsync(int doctorId)
-    {
-        // Create default AR and EN page text entries
-        await _repository.AddAsync(new Core.Entities.PageText
-        {
-            FkDoctorId = doctorId,
-            Language = "ar"
-        });
-
-        await _repository.AddAsync(new Core.Entities.PageText
-        {
-            FkDoctorId = doctorId,
-            Language = "en"
-        });
-
-        await _repository.SaveChangesAsync();
-    }
 }

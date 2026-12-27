@@ -67,6 +67,8 @@ public static class DependencyInjection
         services.AddScoped<IPortfolioItemService, PortfolioItemService>();
         services.AddScoped<IPageSectionService, PageSectionService>();
         services.AddScoped<IPageTextService, PageTextService>();
+        services.AddScoped<IPublicPageService, PublicPageService>();
+        services.AddScoped<IPageEditorService, PageEditorService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ISlugService, SlugService>();
         services.AddScoped<IDoctorSettingService, DoctorSettingService>();

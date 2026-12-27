@@ -96,6 +96,7 @@ public class AuthService : IAuthService
             WhatsappOptIn = model.WhatsappOptIn,
             Slug = model.Slug,
             PageTemplate = (int)model.PageTemplate,
+            PagePublishedAt = DateTime.UtcNow,
             YearsOfExperience = model.YearsOfExperience,
             IsActive = true,
             CreationDate = DateTime.UtcNow
@@ -133,15 +134,15 @@ public class AuthService : IAuthService
         doctor.TrialEndDate = trial.ExpiresAt;
 
         // Create default page sections
-        var defaultSections = new[] { "hero", "services", "video", "clinics", "about", "achievements", "gallery", "reviews", "faq", "booking" };
-        for (var i = 0; i < defaultSections.Length; i++)
+        // A section without content doesn't show, so all of them start switched on
+        for (var i = 0; i < PageSectionKeys.All.Length; i++)
         {
             await _pageSectionRepo.AddAsync(new PageSection
             {
                 FkDoctorId = doctor.Id,
-                SectionKey = defaultSections[i],
+                SectionKey = PageSectionKeys.All[i],
                 SortOrder = i,
-                IsEnabled = defaultSections[i] is "hero" or "clinics" or "about" or "booking"
+                IsEnabled = true
             });
         }
         await _pageSectionRepo.SaveChangesAsync();

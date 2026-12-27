@@ -3,6 +3,7 @@ using Sehatak.Core.Entities;
 using Sehatak.Core.Entities.Lookup;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.Public;
+using Sehatak.Application.Modules.PageConfig;
 
 namespace Sehatak.Application.Mapping;
 
@@ -122,6 +123,10 @@ public class MappingProfile : Profile
         CreateMap<PageSection, PageSectionModel>().ReverseMap();
         CreateMap<PageText, PageTextModel>().ReverseMap();
 
+        CreateMap<PublicDoctorProfileModel, PageContentModel>();
+        CreateMap<PublicPageSectionModel, PageContentSectionModel>();
+        CreateMap<PublicPageTextModel, PageContentTextModel>();
+
         // ── Doctor Settings ──
         CreateMap<DoctorSetting, DoctorSettingModel>().ReverseMap();
 
@@ -129,25 +134,28 @@ public class MappingProfile : Profile
         CreateMap<Doctor, PublicDoctorProfileModel>()
             .ForMember(d => d.SpecialtyName, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.Name : null))
             .ForMember(d => d.SpecialtyNameAr, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.NameAr : null))
-            .ForMember(d => d.Branches, opt => opt.MapFrom(s => s.Branches))
+            .ForMember(d => d.Branches, opt => opt.MapFrom(s => s.Branches.Where(b => b.IsActive).OrderBy(b => b.Id)))
+            .ForMember(d => d.BranchesCount, opt => opt.MapFrom(s => s.Branches.Count(b => b.IsActive)))
             .ForMember(d => d.Qualifications, opt => opt.MapFrom(s =>
                 s.Qualifications != null ? s.Qualifications.OrderBy(q => q.SortOrder).Select(q => q.Title).ToList() : new List<string>()))
             .ForMember(d => d.Services, opt => opt.MapFrom(s =>
                 s.Services != null ? s.Services.OrderBy(sv => sv.SortOrder).Select(sv => sv.Name).ToList() : new List<string>()))
-            .ForMember(d => d.PageSections, opt => opt.MapFrom(s => s.PageSections))
+            .ForMember(d => d.PageSections, opt => opt.MapFrom(s => s.PageSections.OrderBy(p => p.SortOrder)))
             .ForMember(d => d.PageTextAr, opt => opt.MapFrom(s =>
                 s.PageTexts != null ? s.PageTexts.FirstOrDefault(pt => pt.Language == "ar") : null))
             .ForMember(d => d.PageTextEn, opt => opt.MapFrom(s =>
                 s.PageTexts != null ? s.PageTexts.FirstOrDefault(pt => pt.Language == "en") : null))
             .ForMember(d => d.PortfolioItems, opt => opt.MapFrom(s =>
-                s.PortfolioItems != null ? s.PortfolioItems.Where(pi => pi.IsPublished).ToList() : new List<PortfolioItem>()));
+                s.PortfolioItems.Where(pi => pi.IsPublished).OrderBy(pi => pi.ItemType).ThenBy(pi => pi.SortOrder)));
 
         CreateMap<Branch, PublicBranchModel>()
             .ForMember(d => d.CityName, opt => opt.MapFrom(s => s.City != null ? s.City.Name : null))
-            .ForMember(d => d.WorkingDays, opt => opt.MapFrom(s => s.WorkingDays));
+            .ForMember(d => d.CityNameAr, opt => opt.MapFrom(s => s.City != null ? s.City.NameAr : null))
+            .ForMember(d => d.ActiveDaysCount, opt => opt.MapFrom(s => s.WorkingDays.Count(w => w.IsActive)))
+            .ForMember(d => d.WorkingDays, opt => opt.MapFrom(s => s.WorkingDays.OrderBy(w => w.DayOfWeek)));
 
         CreateMap<WorkingDay, PublicWorkingDayModel>();
-        CreateMap<PortfolioItem, PublicPortfolioItemModel>();
+        CreateMap<PortfolioItem, PortfolioEntryModel>().ConvertUsing(item => PortfolioContent.Read(item));
         CreateMap<PageSection, PublicPageSectionModel>();
         CreateMap<PageText, PublicPageTextModel>();
     }

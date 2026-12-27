@@ -7,5 +7,4 @@ namespace Sehatak.Application.Modules.PageConfig;
 public interface IPageTextService : IGenericService<Core.Entities.PageText, PageTextModel, BaseFilterParams>
 {
     Task<PageTextModel?> GetByDoctorAndLanguageAsync(int doctorId, string language);
-    Task InitializeDefaultTextsAsync(int doctorId);
 }

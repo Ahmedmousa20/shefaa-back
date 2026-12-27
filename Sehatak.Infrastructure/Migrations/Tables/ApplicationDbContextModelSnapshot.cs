@@ -364,6 +364,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("last_update_user_id");
 
+                    b.Property<DateTime?>("PagePublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("page_published_at");
+
                     b.Property<int>("PageTemplate")
                         .HasColumnType("integer")
                         .HasColumnName("page_template");
@@ -750,6 +754,37 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                             SortOrder = 3,
                             WhatsAppMessagesLimit = 6000
                         });
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PageDraft", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<DateTime>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_page_drafts_fk_doctor_id");
+
+                    b.ToTable("page_drafts", (string)null);
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.PageSection", b =>
@@ -1535,6 +1570,18 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasConstraintName("fk_cities_governorates_fk_governorate_id");
 
                     b.Navigation("Governorate");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PageDraft", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_page_drafts_doctors_fk_doctor_id");
+
+                    b.Navigation("Doctor");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.PageSection", b =>

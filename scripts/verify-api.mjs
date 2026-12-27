@@ -270,7 +270,10 @@ check('refuses a referral with a bad mobile', (await refer(A, { colleagueMobile:
 check('a doctor can’t change a referral', (await call('PUT', 'referrals', { token: A, body: { ...referral.data, status: 'rewarded' } })).status === 403);
 check("another doctor doesn't see it", (await call('GET', 'referrals', { token: B })).data.length === 0);
 
-// ── Uploads and payment ──
+// ── Page editor ──
+const editor = (await call('GET', 'page-editor', { token: A })).data;
+const publicPage = async () => (await call('GET', `public/doctors/${slug}`)).data;
+check('the editor starts from the published page', !editor.hasDraft && editor.content.pageSections.length === 10 && editor.page.displayName && editor.publishedAt, editor);
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)]);
 const upload = (content, name, type, fields = {}) => {
   const form = new FormData();
@@ -278,6 +281,52 @@ const upload = (content, name, type, fields = {}) => {
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   return form;
 };
+const sendPhoto = (token, content) => call('POST', 'page-editor/photos', { token, form: upload(content, 'photo.png', 'image/png') });
+const photoUrl = (await sendPhoto(A, png)).data;
+check('a portfolio photo uploads', photoUrl?.includes('/uploads/portfolio/'), photoUrl);
+check('a page that only claims to be a photo is refused', (await sendPhoto(A, '<script>')).key === 'FILE.INVALID_TYPE');
+const content = {
+  ...editor.content, pageTemplate: 2, pageTextAr: { bio: ' عنوان ', patientMessage: 'رسالة', patientPromise: '' },
+  pageSections: [...editor.content.pageSections].reverse().map(s => ({ ...s, isEnabled: s.sectionKey !== 'about' })),
+  portfolioItems: [
+    { itemType: 4, title: 'سؤال', text: 'إجابة' }, { itemType: 0, url: 'https://youtu.be/dQw4w9WgXcQ' }, { itemType: 1, title: 'حالة', text: '+500' },
+    { itemType: 2, url: photoUrl }, { itemType: 3, title: 'منى', text: 'ممتاز', hasConsent: true },
+  ],
+};
+const saveDraft = (token, extra = {}) => call('PUT', 'page-editor/draft', { token, body: { ...content, ...extra } });
+const publicBefore = JSON.stringify(await publicPage());
+const draft = await saveDraft(A);
+check('a draft saves', draft.data?.hasDraft && draft.data.content.pageTextAr.bio === 'عنوان' && draft.data.content.portfolioItems.length === 5, draft.json);
+check('patients never see a draft', JSON.stringify(await publicPage()) === publicBefore);
+check('the draft comes back later', (await call('GET', 'page-editor', { token: A })).data.content.pageTemplate === 2);
+check("another doctor doesn't get it", !(await call('GET', 'page-editor', { token: B })).data.hasDraft);
+const item = (extra) => ({ portfolioItems: [extra] });
+for (const [name, extra, key] of [
+  ['hiding the booking', { pageSections: content.pageSections.map(s => ({ ...s, isEnabled: s.sectionKey !== 'booking' })) }, 'PROFILE_PAGE.SECTION_REQUIRED'],
+  ['hiding the top of the page', { pageSections: content.pageSections.map(s => ({ ...s, isEnabled: s.sectionKey !== 'hero' })) }, 'PROFILE_PAGE.SECTION_REQUIRED'],
+  ['a missing section', { pageSections: content.pageSections.slice(1) }, 'PROFILE_PAGE.INVALID_SECTIONS'],
+  ['an unknown section', { pageSections: [...content.pageSections.slice(1), { sectionKey: 'x', isEnabled: true }] }, 'PROFILE_PAGE.INVALID_SECTIONS'],
+  ['an unknown template', { pageTemplate: 9 }, 'PROFILE_PAGE.INVALID_TEMPLATE'],
+  ['a long headline', { pageTextAr: { bio: 'x'.repeat(161) } }, 'SETTINGS.TEXT_TOO_LONG'],
+  ['a script as a video', item({ itemType: 0, url: 'javascript:alert(1)//youtu.be/dQw4w9WgXcQ' }), 'PROFILE_PAGE.INVALID_VIDEO'],
+  ['a video from elsewhere', item({ itemType: 0, url: 'https://evil.example/watch?v=dQw4w9WgXcQ' }), 'PROFILE_PAGE.INVALID_VIDEO'],
+  ['an outside photo', item({ itemType: 2, url: 'https://evil.example/a.png' }), 'PROFILE_PAGE.INVALID_PHOTO'],
+  ["another doctor's photo", item({ itemType: 2, url: photoUrl.replace(/portfolio\/\d+/, 'portfolio/999999') }), 'PROFILE_PAGE.INVALID_PHOTO'],
+  ['a review without consent', item({ itemType: 3, title: 'منى', text: 'ممتاز' }), 'PROFILE_PAGE.CONSENT_REQUIRED'],
+  ['a question without an answer', item({ itemType: 4, title: 'سؤال' }), 'PROFILE_PAGE.ITEM_INCOMPLETE'],
+  ['21 questions', { portfolioItems: Array.from({ length: 21 }, () => ({ itemType: 4, title: 'س', text: 'ج' })) }, 'PROFILE_PAGE.TOO_MANY_ITEMS'],
+]) check(`the page refuses ${name}`, (r => r.status === 400 && r.key === key)(await saveDraft(A, extra)));
+const published = await call('POST', 'page-editor/publish', { token: A, body: content });
+const live = await publicPage();
+check('publishing puts it online and ends the draft', published.data && !published.data.hasDraft && live.pageTemplate === 2 && live.pageSections[0].sectionKey === 'booking'
+  && !live.pageSections.find(s => s.sectionKey === 'about').isEnabled && live.pageTextAr.bio === 'عنوان' && live.portfolioItems.length === 5
+  && live.portfolioItems.find(i => i.itemType === 1).text === '+500', live);
+await call('POST', 'page-editor/publish', { token: A, body: content });
+check('publishing twice repeats nothing', (await publicPage()).portfolioItems.length === 5);
+check('the public page tells how booking works, and nothing private', live.bookingWindowDays === 14 && live.autoConfirmOnline === false && live.acceptCash === true
+  && !JSON.stringify(live).match(/email|password|"id":\d+,"displayName"/i), live);
+
+// ── Uploads and payment ──
 const html = await call('PUT', 'doctors/photo', { token: A, form: upload('<script>alert(1)</script>', 'x.html', 'image/png') });
 check('refuses HTML sent as an image', html.key === 'FILE.INVALID_TYPE', html.json);
 const photo = await call('PUT', 'doctors/photo', { token: A, form: upload(png, 'x.html', 'image/png') });
@@ -315,7 +364,7 @@ for (const path of ['appointments', 'appointments/queue/today', 'patients', 'bra
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
 for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'subscriptions/current',
-  'page-sections/by-doctor', 'page-texts', 'portfolio-items', 'referrals', 'whatsapp-messages', 'dashboard/overview', 'branches/1'])
+  'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
 check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);

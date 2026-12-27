@@ -1,36 +1,26 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Sehatak.Api.Controllers.GenericBase;
 using Sehatak.Application.Modules.PageConfig;
-using Sehatak.Core.Entities;
-using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Controllers.Modules.PageConfig;
 
+/// <summary>The published sections, to read. The page editor changes them.</summary>
+[ApiController]
+[Authorize]
 [Route("api/page-sections")]
-public class PageSectionController : GenericBaseController<PageSection, PageSectionModel, IPageSectionService, BaseFilterParams>
+public class PageSectionController : ControllerBase
 {
-    private readonly IPageSectionService _pageSectionService;
+    private readonly IPageSectionService _service;
 
-    public PageSectionController(IPageSectionService service) : base(service)
+    public PageSectionController(IPageSectionService service)
     {
-        _pageSectionService = service;
+        _service = service;
     }
 
     [HttpGet("by-doctor")]
-    public async Task<IActionResult> GetByDoctor()
-    {
-        var doctorId = GetDoctorId();
-        var result = await _pageSectionService.GetByDoctorAsync(doctorId);
-        return Ok(ApiResponse<IEnumerable<PageSectionModel>>.Success(result));
-    }
-
-    [HttpPut("reorder")]
-    public async Task<IActionResult> Reorder([FromBody] List<PageSectionModel> sections)
-    {
-        var doctorId = GetDoctorId();
-        await _pageSectionService.ReorderAsync(doctorId, sections);
-        return Ok(ApiResponse<bool>.Success(true));
-    }
+    public async Task<IActionResult> GetByDoctor() =>
+        Ok(ApiResponse<IEnumerable<PageSectionModel>>.Success(
+            await _service.GetByDoctorAsync((int)HttpContext.Items["DoctorId"]!)));
 }
