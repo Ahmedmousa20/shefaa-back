@@ -82,6 +82,12 @@ public class ApplicationDbContext(
 
     #endregion
 
+    #region Company
+
+    public DbSet<DemoRequest> DemoRequests => Set<DemoRequest>();
+
+    #endregion
+
     #region Settings
 
     public DbSet<DoctorSetting> DoctorSettings => Set<DoctorSetting>();

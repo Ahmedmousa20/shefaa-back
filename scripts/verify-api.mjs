@@ -367,6 +367,21 @@ check('a new receipt clears the rejection', (await call('GET', 'subscriptions/cu
 await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
 check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
 
+// ── Demo requests of the company pages ──
+const demo = { clinicType: 0, name: 'د. منى', mobile: '٠١٠٥٥٥٥' + String(Date.now()).slice(-4), contactTime: 2 };
+const sendDemo = fields => call('POST', 'public/demo-requests', { body: { ...demo, ...fields } });
+check('accepts a demo request', (await sendDemo({})).status === 200);
+check('refuses one without a name', (await sendDemo({ name: ' ' })).status === 400);
+check('refuses a wrong mobile', (await sendDemo({ mobile: '123' })).status === 400);
+check('refuses an unknown clinic type', (await sendDemo({ clinicType: 9 })).status === 400);
+await sendDemo({ note: 'فرعين' });
+const demos = (query, token = ADMIN) => call('POST', `admin/demo-requests/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } });
+const waiting = (await demos(`search=${demo.mobile.slice(-4)}&isContacted=false`)).data.list;
+check('sending it twice keeps one request, with the last answers', waiting.length === 1 && waiting[0].note === 'فرعين' && waiting[0].mobile.startsWith('010'), waiting);
+check('a doctor can’t read them', (await demos('', A)).status === 403);
+await call('PUT', `admin/demo-requests/${waiting[0].id}/contacted?value=true`, { token: ADMIN });
+check('the admin closes it', (await demos(`search=${demo.mobile.slice(-4)}&isContacted=false`)).data.list.length === 0);
+
 // ── Assistant ──
 const assistantBody = { name: 'مساعد', email: `assistant-${run}@example.com`, password: PASSWORD, isActive: true };
 const created = await call('POST', 'assistants', { token: A, body: assistantBody });

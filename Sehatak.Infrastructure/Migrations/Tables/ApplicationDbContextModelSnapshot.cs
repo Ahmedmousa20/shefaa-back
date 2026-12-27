@@ -294,6 +294,53 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("branches", (string)null);
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.DemoRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ClinicType")
+                        .HasColumnType("integer")
+                        .HasColumnName("clinic_type");
+
+                    b.Property<int>("ContactTime")
+                        .HasColumnType("integer")
+                        .HasColumnName("contact_time");
+
+                    b.Property<DateTime?>("ContactedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("contacted_at");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<string>("Mobile")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("mobile");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("demo_requests");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Doctor", b =>
                 {
                     b.Property<int>("Id")
