@@ -114,7 +114,7 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
 
     private static void Normalize(PatientModel model)
     {
-        if (string.IsNullOrWhiteSpace(model.Name) || model.Name.Trim().Length > 200)
+        if (string.IsNullOrWhiteSpace(model.Name) || model.Name.Trim().Length is < 2 or > 200)
             throw new BusinessValidationException("Enter the patient's name.", "BOOKING.NAME_REQUIRED");
         if (!MobileNumber.TryNormalize(model.Mobile, out var mobile))
             throw new BusinessValidationException("Enter a valid mobile number.", "BOOKING.INVALID_MOBILE");

@@ -37,6 +37,7 @@ public class AuthService : IAuthService
     private readonly IGenericRepository<Assistant> _assistantRepo;
     private readonly IRefreshTokenRepository _refreshTokenRepo;
     private readonly IGenericRepository<Core.Entities.Lookup.Specialty> _specialtyRepo;
+    private readonly IGenericRepository<Core.Entities.Lookup.City> _cityRepo;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _configuration;
 
@@ -50,6 +51,7 @@ public class AuthService : IAuthService
         IGenericRepository<Assistant> assistantRepo,
         IRefreshTokenRepository refreshTokenRepo,
         IGenericRepository<Core.Entities.Lookup.Specialty> specialtyRepo,
+        IGenericRepository<Core.Entities.Lookup.City> cityRepo,
         IUnitOfWork unitOfWork,
         IConfiguration configuration)
     {
@@ -62,6 +64,7 @@ public class AuthService : IAuthService
         _assistantRepo = assistantRepo;
         _refreshTokenRepo = refreshTokenRepo;
         _specialtyRepo = specialtyRepo;
+        _cityRepo = cityRepo;
         _unitOfWork = unitOfWork;
         _configuration = configuration;
     }
@@ -69,6 +72,10 @@ public class AuthService : IAuthService
     public async Task<ApiResponse<TokenModel>> RegisterAsync(RegisterModel model)
     {
         var workingDays = ValidateRegistration(model);
+        if (!await _specialtyRepo.AnyAsync(s => s.Id == model.SpecialtyId && s.IsActive))
+            throw new BusinessValidationException("Choose a specialty.", "SETTINGS.INVALID_SPECIALTY");
+        if (model.CityId is { } cityId && !await _cityRepo.AnyAsync(c => c.Id == cityId && c.IsActive))
+            throw new BusinessValidationException("Choose a city from the list.", "BRANCH.INVALID_CITY");
 
         // All or nothing: a failure halfway must not leave an account without a branch or a trial
         return await _unitOfWork.ExecuteInTransactionAsync(() => CreateAccountAsync(model, workingDays));
@@ -109,8 +116,8 @@ public class AuthService : IAuthService
         var branch = new Branch
         {
             FkDoctorId = doctor.Id,
-            Name = model.ClinicName ?? doctor.DisplayName,
-            Address = model.Address,
+            Name = string.IsNullOrWhiteSpace(model.ClinicName) ? doctor.DisplayName : model.ClinicName.Trim(),
+            Address = model.Address?.Trim(),
             FkCityId = model.CityId,
             IsActive = true,
             ConsultationFee = model.ConsultationFee,
@@ -170,12 +177,12 @@ public class AuthService : IAuthService
             throw new BusinessValidationException(
                 "A link has 3 to 50 lowercase English letters, digits or hyphens.", "AUTH.INVALID_SLUG");
         if (!Enum.IsDefined(model.PageTemplate))
-            throw new BusinessValidationException("Choose one of the templates.");
+            throw new BusinessValidationException("Choose one of the templates.", "PROFILE_PAGE.INVALID_TEMPLATE");
 
         var days = new List<WorkingDay>();
         foreach (var day in model.WorkingDays ?? [])
         {
-            if (!Enum.IsDefined(day.DayOfWeek) || days.Any(d => d.DayOfWeek == (int)day.DayOfWeek)
+            if (day is null || !Enum.IsDefined(day.DayOfWeek) || days.Any(d => d.DayOfWeek == (int)day.DayOfWeek)
                 || !TimeOnly.TryParse(day.FromTime, CultureInfo.InvariantCulture, out var from)
                 || !TimeOnly.TryParse(day.ToTime, CultureInfo.InvariantCulture, out var to)
                 || (day.IsActive && TimeSlotGenerator.StartMinute(from) >= TimeSlotGenerator.EndMinute(to)))

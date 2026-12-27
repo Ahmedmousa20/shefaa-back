@@ -187,7 +187,11 @@ check("another doctor can't delete a branch", (await call('DELETE', `branches/${
 for (const [what, change] of [['a blank name', { name: '  ' }], ['a huge fee', { consultationFee: 1e9 }], ['a very long address', { address: 'x'.repeat(501) }],
   ['a day listed twice', { workingDays: [main.workingDays[0], main.workingDays[0]] }]])
   check(`a branch refuses ${what}`, (await call('PUT', 'branches', { token: A, body: { ...main, ...change } })).status === 400);
-check('a branch refuses an unknown city', (await call('PUT', 'branches', { token: A, body: { ...main, fkCityId: 999999 } })).status === 404);
+check('a branch refuses an unknown city', (await call('PUT', 'branches', { token: A, body: { ...main, fkCityId: 999999 } })).key === 'BRANCH.INVALID_CITY');
+check('a branch refuses an empty working day', (await call('PUT', 'branches', { token: A, body: { ...main, workingDays: [null] } })).key === 'BRANCH.INVALID_HOURS');
+check('text with a NUL character is refused, not a server error', (await call('PUT', 'branches', { token: A, body: { ...main, name: 'a\u0000b' } })).status === 400);
+check('a huge page number is not a server error', (await call('POST', 'patients/GetWithPaging?pageNumber=2147483647&pageSize=2147483647', { token: A, body: {} })).status === 200);
+check('WhatsApp says it is not connected', (u => u.data?.isConnected === false && u.data.sent === 0)(await call('GET', 'whatsapp-messages/usage', { token: A })));
 
 // ── Patient file, visits and prescriptions ──
 const patientFile = (await find(A, '01155550000')).list[0];
