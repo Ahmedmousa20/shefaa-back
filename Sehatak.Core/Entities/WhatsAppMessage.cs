@@ -13,8 +13,15 @@ public class WhatsAppMessage : EntityBase
     [Column("fk_patient_id")]
     public int? FkPatientId { get; set; }
 
+    [Column("fk_appointment_id")]
+    public int? FkAppointmentId { get; set; }
+
+    /// <summary>The time of the booking that the message is about, in UTC.</summary>
+    [Column("appointment_at")]
+    public DateTime? AppointmentAt { get; set; }
+
     [Column("message_type")]
-    public int MessageType { get; set; } // 0=Confirmation, 1=Reminder, 2=FollowUp, 3=Custom
+    public int MessageType { get; set; } // 0=Confirmation, 1=Reminder, 2=FollowUp, 3=Custom, 4=ReminderSoon
 
     [Column("content")]
     public string? Content { get; set; }
@@ -26,6 +33,14 @@ public class WhatsAppMessage : EntityBase
     [Column("status")]
     public string Status { get; set; } = "pending";
 
+    [MaxLength(200)]
+    [Column("provider_message_id")]
+    public string? ProviderMessageId { get; set; }
+
+    [MaxLength(200)]
+    [Column("error")]
+    public string? Error { get; set; }
+
     [Column("creation_date")]
     public DateTime CreationDate { get; set; } = DateTime.UtcNow;
 
@@ -35,4 +50,7 @@ public class WhatsAppMessage : EntityBase
 
     [ForeignKey("FkPatientId")]
     public Patient? Patient { get; set; }
+
+    [ForeignKey("FkAppointmentId")]
+    public Appointment? Appointment { get; set; }
 }

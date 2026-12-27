@@ -1,9 +1,11 @@
 namespace Sehatak.Application.Modules.WhatsApp;
 
-// No provider is connected, so nothing is sent and nothing is reported as sent
+// Used until the WhatsApp section of the configuration is filled in. Nothing is sent and nothing is reported as sent.
 public class NotConnectedWhatsAppSender : IWhatsAppSender
 {
     public bool IsConnected => false;
 
-    public Task<bool> SendAsync(string mobile, string text) => Task.FromResult(false);
+    public Task<WhatsAppSendResult> SendTemplateAsync(
+        string mobile, string template, IReadOnlyList<string> values, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new WhatsAppSendResult(WhatsAppSendOutcome.TryLater, Error: "Not connected"));
 }

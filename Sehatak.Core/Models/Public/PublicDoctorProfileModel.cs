@@ -25,6 +25,8 @@ public class PublicDoctorProfileModel
     public int BookingWindowDays { get; set; }
     public bool AcceptCash { get; set; }
     public bool AcceptElectronic { get; set; }
+    /// <summary>The booking form asks for the patient's consent only when messages are really sent.</summary>
+    public bool IsWhatsAppConnected { get; set; }
 
     // ── Stats ──
     public int BranchesCount { get; set; }

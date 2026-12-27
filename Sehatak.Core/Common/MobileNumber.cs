@@ -26,6 +26,9 @@ public static partial class MobileNumber
         return Egyptian().IsMatch(mobile) || International().IsMatch(mobile);
     }
 
+    /// <summary>A saved number with its country code and no plus: 201xxxxxxxxx.</summary>
+    public static string ToInternational(string mobile) => mobile.StartsWith('+') ? mobile[1..] : "2" + mobile;
+
     /// <summary>Text typed with an Arabic keyboard, with its digits as 0 to 9.</summary>
     public static string ToLatinDigits(string text) =>
         string.Concat(text.Select(c => char.IsDigit(c) ? (char)('0' + (int)char.GetNumericValue(c)) : c));

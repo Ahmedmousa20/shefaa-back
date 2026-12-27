@@ -43,6 +43,7 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
 
             var patient = await InsertAsync(model.Name, model.Mobile, (int?)model.Gender, doctorId);
             SetDiseases(patient, model.ChronicDiseases ?? []);
+            patient.WhatsappOptIn = model.WhatsappOptIn ?? false;
             await _repository.SaveChangesAsync();
             return patient;
         }, PlanLock.For(doctorId));
@@ -62,6 +63,7 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
                 throw MobileExists();
 
             _mapper.Map(dto, patient);
+            patient.WhatsappOptIn = dto.WhatsappOptIn ?? patient.WhatsappOptIn;
             // Null leaves the list as it is; an empty list clears it
             if (dto.ChronicDiseases != null) SetDiseases(patient, dto.ChronicDiseases);
             return await _repository.SaveChangesAsync();
@@ -144,11 +146,21 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         return patient;
     }
 
-    public async Task<PatientModel> GetOrCreateByMobileAsync(string mobile, string name, int doctorId)
+    public async Task<PatientModel> GetOrCreateByMobileAsync(string mobile, string name, int doctorId, bool whatsappOptIn)
     {
         var patient = await _unitOfWork.ExecuteInTransactionAsync(async () =>
-            await _repository.FirstOrDefaultAsync(p => p.FkDoctorId == doctorId && p.Mobile == mobile)
-            ?? await InsertAsync(name, mobile, null, doctorId), PlanLock.For(doctorId));
+        {
+            var found = await _repository.FirstOrDefaultAsync(p => p.FkDoctorId == doctorId && p.Mobile == mobile)
+                ?? await InsertAsync(name, mobile, null, doctorId);
+            // A booking can give the consent but not take it back: that is done in the patient's file
+            if (whatsappOptIn && !found.WhatsappOptIn)
+            {
+                found = (await _repository.GetByIdAsync(found.Id))!;
+                found.WhatsappOptIn = true;
+                await _repository.SaveChangesAsync();
+            }
+            return found;
+        }, PlanLock.For(doctorId));
 
         return _mapper.Map<PatientModel>(patient);
     }

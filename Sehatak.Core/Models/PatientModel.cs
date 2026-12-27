@@ -10,6 +10,8 @@ public class PatientModel
     public string Mobile { get; set; } = string.Empty;
     public Gender? Gender { get; set; }
     public string? PatientCode { get; set; }
+    /// <summary>Null leaves the patient's choice as it is.</summary>
+    public bool? WhatsappOptIn { get; set; }
     public DateTime CreationDate { get; set; }
 
     // Chronic diseases as simple string list

@@ -25,6 +25,10 @@ public class Patient : TransactionEntityBase
     [Column("patient_code")]
     public string? PatientCode { get; set; }
 
+    /// <summary>The patient agreed to receive WhatsApp messages from the clinic. Nothing is sent without it.</summary>
+    [Column("whatsapp_opt_in")]
+    public bool WhatsappOptIn { get; set; }
+
     // Navigation
     [ForeignKey("FkDoctorId")]
     public Doctor? Doctor { get; set; }

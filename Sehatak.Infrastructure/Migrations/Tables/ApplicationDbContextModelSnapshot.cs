@@ -973,6 +973,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("character varying(20)")
                         .HasColumnName("patient_code");
 
+                    b.Property<bool>("WhatsappOptIn")
+                        .HasColumnType("boolean")
+                        .HasColumnName("whatsapp_opt_in");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FkDoctorId", "Mobile")
@@ -1423,6 +1427,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("AppointmentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appointment_at");
+
                     b.Property<string>("Content")
                         .HasColumnType("text")
                         .HasColumnName("content");
@@ -1430,6 +1438,15 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Property<DateTime>("CreationDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creation_date");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("error");
+
+                    b.Property<int?>("FkAppointmentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_appointment_id");
 
                     b.Property<int>("FkDoctorId")
                         .HasColumnType("integer")
@@ -1442,6 +1459,11 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Property<int>("MessageType")
                         .HasColumnType("integer")
                         .HasColumnName("message_type");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("provider_message_id");
 
                     b.Property<DateTime?>("SentAt")
                         .HasColumnType("timestamp with time zone")
@@ -1460,6 +1482,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     b.HasIndex("FkPatientId")
                         .HasDatabaseName("ix_whatsapp_messages_fk_patient_id");
+
+                    b.HasIndex("FkAppointmentId", "MessageType", "AppointmentAt")
+                        .IsUnique()
+                        .HasDatabaseName("ix_whatsapp_messages_fk_appointment_id_message_type_appointmen~");
 
                     b.ToTable("whatsapp_messages");
                 });
@@ -1811,6 +1837,12 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
             modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppMessage", b =>
                 {
+                    b.HasOne("Sehatak.Core.Entities.Appointment", "Appointment")
+                        .WithMany()
+                        .HasForeignKey("FkAppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_whatsapp_messages_appointments_fk_appointment_id");
+
                     b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
                         .WithMany("WhatsAppMessages")
                         .HasForeignKey("FkDoctorId")
@@ -1822,6 +1854,8 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .WithMany()
                         .HasForeignKey("FkPatientId")
                         .HasConstraintName("fk_whatsapp_messages_patients_fk_patient_id");
+
+                    b.Navigation("Appointment");
 
                     b.Navigation("Doctor");
 

@@ -9,5 +9,5 @@ namespace Sehatak.Application.Modules.Patient;
 public interface IPatientService : IGenericService<Core.Entities.Patient, PatientModel, PatientFilterParams>
 {
     Task<ApiResponse<PatientModel>> CreateAsync(PatientModel model, int doctorId);
-    Task<PatientModel> GetOrCreateByMobileAsync(string mobile, string name, int doctorId);
+    Task<PatientModel> GetOrCreateByMobileAsync(string mobile, string name, int doctorId, bool whatsappOptIn);
 }

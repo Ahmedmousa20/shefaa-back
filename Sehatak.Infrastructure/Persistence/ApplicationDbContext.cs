@@ -104,6 +104,7 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new AppointmentConfiguration());
         modelBuilder.ApplyConfiguration(new PatientConfiguration());
         modelBuilder.ApplyConfiguration(new WorkingDayConfiguration());
+        modelBuilder.ApplyConfiguration(new WhatsAppMessageConfiguration());
         modelBuilder.ApplyConfiguration(new PageSectionConfiguration());
         modelBuilder.ApplyConfiguration(new PageTextConfiguration());
         modelBuilder.ApplyConfiguration(new PageDraftConfiguration());

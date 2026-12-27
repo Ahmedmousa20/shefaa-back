@@ -1,6 +1,7 @@
 using AutoMapper;
 using Sehatak.Application.Modules.Appointment;
 using Sehatak.Application.Modules.Setting;
+using Sehatak.Application.Modules.WhatsApp;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.Models;
@@ -15,6 +16,7 @@ public class PublicPageService : IPublicPageService
     private readonly IGenericRepository<Core.Entities.Branch> _branchRepository;
     private readonly IAppointmentService _appointmentService;
     private readonly IDoctorSettingService _settingService;
+    private readonly IWhatsAppSender _whatsAppSender;
     private readonly IMapper _mapper;
 
     public PublicPageService(
@@ -22,12 +24,14 @@ public class PublicPageService : IPublicPageService
         IGenericRepository<Core.Entities.Branch> branchRepository,
         IAppointmentService appointmentService,
         IDoctorSettingService settingService,
+        IWhatsAppSender whatsAppSender,
         IMapper mapper)
     {
         _doctorRepository = doctorRepository;
         _branchRepository = branchRepository;
         _appointmentService = appointmentService;
         _settingService = settingService;
+        _whatsAppSender = whatsAppSender;
         _mapper = mapper;
     }
 
@@ -42,6 +46,7 @@ public class PublicPageService : IPublicPageService
         page.BookingWindowDays = settings.BookingWindowDays;
         page.AcceptCash = settings.AcceptCash;
         page.AcceptElectronic = settings.AcceptElectronic;
+        page.IsWhatsAppConnected = _whatsAppSender.IsConnected;
         return page;
     }
 
@@ -64,7 +69,8 @@ public class PublicPageService : IPublicPageService
             AppointmentDate = model.AppointmentDate,
             TimeSlot = model.TimeSlot,
             VisitType = model.VisitType,
-            BookingSource = BookingSource.Online
+            BookingSource = BookingSource.Online,
+            WhatsappOptIn = model.WhatsappOptIn
         }, branch.FkDoctorId, isOnline: true);
 
         return new PublicBookingResultModel
