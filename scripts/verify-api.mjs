@@ -136,6 +136,16 @@ else {
   check('the fee is marked as paid', (await list(A)).find(x => x.id === walkIns[0].data.id).paymentStatus === 1);
 }
 
+// ── Appointment list ──
+const page = async (token, query) => (await call('POST', `appointments/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } })).data;
+const dayList = await page(A, `fromDate=${openDate}&toDate=${openDate}`);
+check('one day lists only that day, with names', dayList.list.length > 1 && dayList.list.every(x => x.appointmentDate.startsWith(openDate) && x.patientName && x.patientMobile), dayList.list);
+check('a mobile typed with Arabic digits finds its bookings', (await page(A, `search=${encodeURIComponent('٠١١٥٥٥٥٠٠٠١')}`)).list.map(x => x.patientMobile).join() === '01155550001');
+check('status tabs take several statuses', (await page(A, 'statuses=5&statuses=6')).list.every(x => x.status >= 5));
+const past = await page(A, `toDate=${cairo(-1)}`);
+check('nothing before the clinic opened', past.list.length === 0 && past.paginationInfo.totalItems === 0, past);
+check("another doctor's list is empty", (await page(B, `fromDate=${today}`)).list.length === 0);
+
 // ── Tenant isolation ──
 check("another doctor can't confirm this appointment", (await step('cancel', pending.id, B)).status === 404);
 check("another doctor can't book in this branch", (await clinic(B, { timeSlot: '19:00:00' })).status === 404);
