@@ -59,6 +59,26 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         _unitOfWork = unitOfWork;
     }
 
+    public override async Task<PaginatedResult<AppointmentModel>> GetAllWithPagingAsync(
+        PagingAndSortingParams pagingParams, AppointmentFilterParams? filter = null)
+    {
+        var pageNumber = Math.Max(pagingParams.PageNumber, 1);
+        var pageSize = Math.Clamp(pagingParams.PageSize, 1, 200);
+        var (items, total) = await _repository.SearchAsync(filter ?? new AppointmentFilterParams(), pageNumber, pageSize);
+
+        return new PaginatedResult<AppointmentModel>
+        {
+            List = _mapper.Map<List<AppointmentModel>>(items),
+            PaginationInfo = new PagingInfo
+            {
+                CurrentPage = pageNumber,
+                PageSize = pageSize,
+                TotalPages = (int)Math.Ceiling(total / (double)pageSize),
+                TotalItems = total
+            }
+        };
+    }
+
     // ── Queue ──
 
     public async Task<Dictionary<string, List<AppointmentModel>>> GetTodayQueueAsync(int doctorId)
