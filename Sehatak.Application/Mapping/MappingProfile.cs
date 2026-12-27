@@ -55,6 +55,8 @@ public class MappingProfile : Profile
 
         // ── Patient ──
         CreateMap<Patient, PatientModel>()
+            .ForMember(d => d.VisitsCount, opt => opt.Ignore())
+            .ForMember(d => d.LastBookingDate, opt => opt.Ignore())
             .ForMember(d => d.ChronicDiseases, opt => opt.MapFrom(s =>
                 s.ChronicDiseases != null ? s.ChronicDiseases.Select(cd => cd.DiseaseName).ToList() : new List<string>()));
         CreateMap<PatientModel, Patient>()
@@ -73,10 +75,13 @@ public class MappingProfile : Profile
             .ForMember(d => d.Doctor, opt => opt.Ignore());
 
         // ── Visit ──
-        CreateMap<Visit, VisitModel>().ReverseMap()
-            .ForMember(d => d.Patient, opt => opt.Ignore())
-            .ForMember(d => d.Doctor, opt => opt.Ignore())
-            .ForMember(d => d.Appointment, opt => opt.Ignore());
+        CreateMap<Visit, VisitModel>()
+            .ForMember(d => d.Prescription, opt => opt.MapFrom(s => s.Prescriptions.OrderByDescending(p => p.Id).FirstOrDefault()))
+            .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : null))
+            .ForMember(d => d.PatientCode, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.PatientCode : null))
+            .ForMember(d => d.DoctorName, opt => opt.MapFrom(s => s.Doctor != null ? s.Doctor.DisplayName : null))
+            .ForMember(d => d.BranchName, opt => opt.MapFrom(s => s.Appointment != null && s.Appointment.Branch != null ? s.Appointment.Branch.Name : null))
+            .ForMember(d => d.BranchAddress, opt => opt.MapFrom(s => s.Appointment != null && s.Appointment.Branch != null ? s.Appointment.Branch.Address : null));
 
         // ── Prescription ──
         CreateMap<Prescription, PrescriptionModel>().ReverseMap()

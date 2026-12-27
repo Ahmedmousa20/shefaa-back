@@ -7,5 +7,7 @@ namespace Sehatak.Application.Modules.Visit;
 public interface IVisitService : IGenericService<Core.Entities.Visit, VisitModel, BaseFilterParams>
 {
     Task<IEnumerable<VisitModel>> GetByPatientIdAsync(int patientId);
-    Task<IEnumerable<VisitModel>> GetByDoctorIdAsync(int doctorId);
+
+    /// <summary>Writes the notes and the prescription of an appointment. The first save adds the visit, later ones change it.</summary>
+    Task<VisitModel> SaveAsync(VisitModel model);
 }

@@ -15,7 +15,7 @@ public class PatientModel
     // Chronic diseases as simple string list
     public List<string>? ChronicDiseases { get; set; }
 
-    // Computed
+    // Computed. The visits are the completed appointments; a cancelled booking doesn't count as the last one.
     public int VisitsCount { get; set; }
-    public DateTime? LastBookingDate { get; set; }
+    public DateOnly? LastBookingDate { get; set; }
 }

@@ -1,5 +1,4 @@
 using AutoMapper;
-using Microsoft.EntityFrameworkCore;
 using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
 using Sehatak.Application.Modules.Subscription;
@@ -14,21 +13,21 @@ using Sehatak.Infrastructure.UnitOfWork;
 
 namespace Sehatak.Application.Modules.Patient;
 
-public class PatientService : GenericService<Core.Entities.Patient, PatientModel, IGenericRepository<Core.Entities.Patient>, PatientFilterParams>, IPatientService
+public class PatientService : GenericService<Core.Entities.Patient, PatientModel, IPatientRepository, PatientFilterParams>, IPatientService
 {
-    private readonly IGenericRepository<PatientChronicDisease> _chronicDiseaseRepo;
+    private const int MaxDiseases = 20;
+    private const int MaxDiseaseLength = 100;
+
     private readonly ISubscriptionService _subscriptionService;
     private readonly IUnitOfWork _unitOfWork;
 
     public PatientService(
-        IGenericRepository<Core.Entities.Patient> repository,
-        IGenericRepository<PatientChronicDisease> chronicDiseaseRepo,
+        IPatientRepository repository,
         ISubscriptionService subscriptionService,
         IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
     {
-        _chronicDiseaseRepo = chronicDiseaseRepo;
         _subscriptionService = subscriptionService;
         _unitOfWork = unitOfWork;
     }
@@ -40,11 +39,10 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         var created = await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             if (await _repository.AnyAsync(p => p.FkDoctorId == doctorId && p.Mobile == model.Mobile))
-                throw new ConflictException("A patient with this mobile number already exists.", "PATIENT.MOBILE_EXISTS");
+                throw MobileExists();
 
             var patient = await InsertAsync(model.Name, model.Mobile, (int?)model.Gender, doctorId);
-            foreach (var disease in model.ChronicDiseases ?? [])
-                await _chronicDiseaseRepo.AddAsync(new PatientChronicDisease { FkPatientId = patient.Id, DiseaseName = disease });
+            SetDiseases(patient, model.ChronicDiseases ?? []);
             await _repository.SaveChangesAsync();
             return patient;
         }, PlanLock.For(doctorId));
@@ -52,24 +50,67 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         return ApiResponse<PatientModel>.Success(_mapper.Map<PatientModel>(created));
     }
 
-    protected override IQueryable<Core.Entities.Patient> ApplyFilters(
-        IQueryable<Core.Entities.Patient> query, PatientFilterParams filter)
+    public override async Task<ApiResponse<PatientModel>> UpdateAsync(PatientModel dto)
     {
-        query = base.ApplyFilters(query, filter);
+        Normalize(dto);
 
-        var search = MobileNumber.ToLatinDigits(filter.Search ?? string.Empty).Trim().ToLowerInvariant();
-        if (search.Length > 0)
-            query = query.Where(p => p.Name.ToLower().Contains(search)
-                || p.Mobile.Contains(search)
-                || (p.PatientCode != null && p.PatientCode.ToLower().Contains(search)));
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var patient = await _repository.GetForUpdateAsync(dto.Id)
+                ?? throw new NotFoundException("Patient", dto.Id);
+            if (await _repository.AnyAsync(p => p.FkDoctorId == patient.FkDoctorId && p.Id != dto.Id && p.Mobile == dto.Mobile))
+                throw MobileExists();
 
-        if (filter.HasChronicDisease is { } hasDisease)
-            query = query.Where(p => p.ChronicDiseases!.Any() == hasDisease);
+            _mapper.Map(dto, patient);
+            // Null leaves the list as it is; an empty list clears it
+            if (dto.ChronicDiseases != null) SetDiseases(patient, dto.ChronicDiseases);
+            return await _repository.SaveChangesAsync();
+        }, PlanLock.For(dto.FkDoctorId));
 
-        return query;
+        return ApiResponse<PatientModel>.Success((await GetByIdAsync(dto.Id))!);
     }
 
-    protected override void ValidateEntityForUpdate(PatientModel dto) => Normalize(dto);
+    public override async Task<PatientModel?> GetByIdAsync(int id) =>
+        ToModel(await _repository.GetWithStatsAsync(id) ?? throw new NotFoundException("Patient", id));
+
+    public override async Task<PaginatedResult<PatientModel>> GetAllWithPagingAsync(
+        PagingAndSortingParams pagingParams, PatientFilterParams? filter = null)
+    {
+        var pageNumber = Math.Max(pagingParams.PageNumber, 1);
+        var pageSize = Math.Clamp(pagingParams.PageSize, 1, 200);
+        var (items, total) = await _repository.SearchAsync(filter ?? new PatientFilterParams(), pageNumber, pageSize);
+
+        return new PaginatedResult<PatientModel>
+        {
+            List = items.Select(ToModel).ToList(),
+            PaginationInfo = new PagingInfo
+            {
+                CurrentPage = pageNumber,
+                PageSize = pageSize,
+                TotalPages = (int)Math.Ceiling(total / (double)pageSize),
+                TotalItems = total
+            }
+        };
+    }
+
+    private PatientModel ToModel(PatientWithStats row)
+    {
+        var model = _mapper.Map<PatientModel>(row.Patient);
+        model.VisitsCount = row.VisitsCount;
+        model.LastBookingDate = row.LastBookingDate;
+        return model;
+    }
+
+    private static ConflictException MobileExists() =>
+        new("A patient with this mobile number already exists.", "PATIENT.MOBILE_EXISTS");
+
+    private static void SetDiseases(Core.Entities.Patient patient, List<string> diseases)
+    {
+        foreach (var removed in patient.ChronicDiseases.Where(d => !diseases.Contains(d.DiseaseName)).ToList())
+            patient.ChronicDiseases.Remove(removed);
+        foreach (var added in diseases.Except(patient.ChronicDiseases.Select(d => d.DiseaseName)).ToList())
+            patient.ChronicDiseases.Add(new PatientChronicDisease { DiseaseName = added });
+    }
 
     private static void Normalize(PatientModel model)
     {
@@ -82,6 +123,10 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
 
         model.Name = model.Name.Trim();
         model.Mobile = mobile;
+        model.ChronicDiseases = model.ChronicDiseases?.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim()).Distinct().ToList();
+        if (model.ChronicDiseases is { } diseases && (diseases.Count > MaxDiseases || diseases.Any(d => d.Length > MaxDiseaseLength)))
+            throw new BusinessValidationException(
+                $"Up to {MaxDiseases} diseases of {MaxDiseaseLength} characters each.", "PATIENT.DISEASES_TOO_LONG");
     }
 
     /// <summary>Checks the plan, then adds the patient. Call it inside a transaction that holds PlanLock.</summary>
@@ -106,40 +151,5 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
             ?? await InsertAsync(name, mobile, null, doctorId), PlanLock.For(doctorId));
 
         return _mapper.Map<PatientModel>(patient);
-    }
-
-    public async Task UpdateChronicDiseasesAsync(int patientId, List<string> diseases)
-    {
-        var patient = await _repository.GetByIdAsync(patientId)
-            ?? throw new NotFoundException($"Patient {patientId} not found.");
-
-        // Remove existing
-        var existing = await _chronicDiseaseRepo
-            .FindByCondition(cd => cd.FkPatientId == patientId)
-            .ToListAsync();
-        _chronicDiseaseRepo.RemoveRange(existing);
-
-        // Add new
-        foreach (var disease in diseases)
-        {
-            await _chronicDiseaseRepo.AddAsync(new PatientChronicDisease
-            {
-                FkPatientId = patientId,
-                DiseaseName = disease
-            });
-        }
-
-        await _chronicDiseaseRepo.SaveChangesAsync();
-    }
-
-    public async Task<IEnumerable<PatientModel>> GetByDoctorIdAsync(int doctorId)
-    {
-        var patients = await _repository
-            .FindByCondition(p => p.FkDoctorId == doctorId)
-            .Include(p => p.ChronicDiseases)
-            .OrderByDescending(p => p.CreationDate)
-            .ToListAsync();
-
-        return _mapper.Map<IEnumerable<PatientModel>>(patients);
     }
 }

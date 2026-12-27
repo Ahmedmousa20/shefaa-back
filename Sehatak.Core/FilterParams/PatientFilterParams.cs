@@ -9,9 +9,6 @@ public class PatientFilterParams : BaseFilterParams
     /// <summary>Part of the name, the mobile number or the patient code.</summary>
     public string? Search { get; set; }
 
-    public string? Name { get; set; }
-    public string? Mobile { get; set; }
     public Gender? Gender { get; set; }
-    public string? PatientCode { get; set; }
     public bool? HasChronicDisease { get; set; }
 }

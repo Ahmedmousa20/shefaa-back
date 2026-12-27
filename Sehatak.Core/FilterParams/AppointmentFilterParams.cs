@@ -12,6 +12,9 @@ public class AppointmentFilterParams : BaseFilterParams
     /// <summary>Any of these; empty means all.</summary>
     public List<AppointmentStatus>? Statuses { get; set; }
 
+    /// <summary>The bookings of one patient, the newest day first.</summary>
+    public int? PatientId { get; set; }
+
     /// <summary>First and last day, both included. With only a last day, the newest day comes first.</summary>
     public DateOnly? FromDate { get; set; }
     public DateOnly? ToDate { get; set; }
