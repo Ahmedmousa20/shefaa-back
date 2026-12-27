@@ -28,4 +28,12 @@ public class DoctorSettingController : ControllerBase
     [HttpPut("booking")]
     public async Task<IActionResult> UpdateBooking([FromBody] BookingSettingsModel model) =>
         Ok(ApiResponse<BookingSettingsModel>.Success(await _service.UpdateBookingSettingsAsync(DoctorId, model)));
+
+    [HttpGet("prescription")]
+    public async Task<IActionResult> GetPrescription() =>
+        Ok(ApiResponse<PrescriptionSettingsModel>.Success(await _service.GetPrescriptionSettingsAsync(DoctorId)));
+
+    [HttpPut("prescription")]
+    public async Task<IActionResult> UpdatePrescription([FromBody] PrescriptionSettingsModel model) =>
+        Ok(ApiResponse<PrescriptionSettingsModel>.Success(await _service.UpdatePrescriptionSettingsAsync(DoctorId, model)));
 }

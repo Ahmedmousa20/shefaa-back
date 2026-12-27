@@ -1,5 +1,6 @@
 using System.Globalization;
 using Sehatak.Core.Entities;
+using Sehatak.Core.Enums;
 using Sehatak.Core.Models;
 using Sehatak.Infrastructure.Repository;
 
@@ -12,6 +13,7 @@ public class DoctorSettingService : IDoctorSettingService
 {
     private const string AutoConfirmOnline = "auto_confirm_online";
     private const string BookingWindowDays = "booking_window_days";
+    private const string PrescriptionBrandingType = "prescription_branding";
 
     private readonly IGenericRepository<DoctorSetting> _repository;
 
@@ -22,8 +24,7 @@ public class DoctorSettingService : IDoctorSettingService
 
     public async Task<BookingSettingsModel> GetBookingSettingsAsync(int doctorId)
     {
-        var rows = await _repository.ListAsync(s => s.FkDoctorId == doctorId);
-        var values = rows.ToDictionary(s => s.SettingKey, s => s.SettingValue);
+        var values = await ReadAsync(doctorId);
         var settings = new BookingSettingsModel();
 
         if (bool.TryParse(values.GetValueOrDefault(AutoConfirmOnline), out var autoConfirm))
@@ -43,6 +44,23 @@ public class DoctorSettingService : IDoctorSettingService
         });
         return model;
     }
+
+    public async Task<PrescriptionSettingsModel> GetPrescriptionSettingsAsync(int doctorId)
+    {
+        var settings = new PrescriptionSettingsModel();
+        if (Enum.TryParse<PrescriptionBranding>((await ReadAsync(doctorId)).GetValueOrDefault(PrescriptionBrandingType), out var branding))
+            settings.BrandingType = branding;
+        return settings;
+    }
+
+    public async Task<PrescriptionSettingsModel> UpdatePrescriptionSettingsAsync(int doctorId, PrescriptionSettingsModel model)
+    {
+        await SaveAsync(doctorId, new Dictionary<string, string> { [PrescriptionBrandingType] = ((int)model.BrandingType).ToString(CultureInfo.InvariantCulture) });
+        return model;
+    }
+
+    private async Task<Dictionary<string, string?>> ReadAsync(int doctorId) =>
+        (await _repository.ListAsync(s => s.FkDoctorId == doctorId)).ToDictionary(s => s.SettingKey, s => s.SettingValue);
 
     private async Task SaveAsync(int doctorId, Dictionary<string, string> values)
     {

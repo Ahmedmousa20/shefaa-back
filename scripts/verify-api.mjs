@@ -174,6 +174,41 @@ check('search finds a number typed with Arabic digits', (await find(A, '٠١١٥
 check("search never returns another clinic's patients", (await find(B, '01155550000')).paginationInfo.totalItems === 0);
 check('sign-in returns the specialty in both languages', a.result.data.specialtyName && a.result.data.specialtyNameAr, a.result.data);
 
+// ── Patient file, visits and prescriptions ──
+const patientFile = (await find(A, '01155550000')).list[0];
+check('a list row has the last booking, and skips cancelled ones', /^\d{4}-\d{2}-\d{2}$/.test((await find(A, '01155550001')).list[0].lastBookingDate ?? '') && !patientFile.lastBookingDate, patientFile);
+const renamed = await call('PUT', 'patients', { token: A, body: { ...patientFile, name: ' مريض معدل ', gender: 1, chronicDiseases: ['سكر', ' سكر ', 'ضغط', ''] } });
+check('editing keeps the code and cleans the diseases', renamed.data?.name === 'مريض معدل' && renamed.data.patientCode === patientFile.patientCode
+  && renamed.data.chronicDiseases.sort().join() === 'سكر,ضغط', renamed.json);
+check('the chronic filter finds only that patient', (await call('POST', 'patients/GetWithPaging?hasChronicDisease=true', { token: A, body: {} })).data.list.map(x => x.id).join() === `${patientFile.id}`);
+check('the gender filter works', (await call('POST', 'patients/GetWithPaging?gender=1', { token: A, body: {} })).data.list.map(x => x.id).join() === `${patientFile.id}`);
+check("a patient can't take another one's mobile", (await call('PUT', 'patients', { token: A, body: { ...patientFile, mobile: '01155550001' } })).key === 'PATIENT.MOBILE_EXISTS');
+check("another doctor can't read or edit the patient", (await call('GET', `patients/${patientFile.id}`, { token: B })).status === 404
+  && (await call('PUT', 'patients', { token: B, body: { ...patientFile, name: 'سرقة' } })).status === 404);
+const saveVisit = (token, body) => call('POST', 'visits', { token, body });
+check('no visit before the examination', (await saveVisit(A, { fkAppointmentId: pending.id, notes: 'x' })).status === 400);
+const examined = (await page(A, 'statuses=4')).list[0];
+if (!examined) console.log('skip visit checks: nobody was examined today');
+else {
+  check('refuses an empty visit', (await saveVisit(A, { fkAppointmentId: examined.id, notes: '  ' })).key === 'VISIT.EMPTY');
+  check('refuses very long notes on a visit', (await saveVisit(A, { fkAppointmentId: examined.id, notes: 'x'.repeat(5001) })).key === 'VISIT.TEXT_TOO_LONG');
+  const saves = await Promise.all(['أ', 'ب'].map(notes => saveVisit(A, { fkAppointmentId: examined.id, notes, prescription: { content: 'دواء', brandingType: 0 } })));
+  check('two saves at once make one visit', saves.every(r => r.status === 200) && saves[0].data.id === saves[1].data.id, saves.map(r => r.json));
+  const visitRow = (await call('GET', `visits/${saves[0].data.id}`, { token: A })).data;
+  check('a visit reads back with what a print needs', visitRow.prescription.content === 'دواء' && visitRow.patientName && visitRow.doctorName && visitRow.branchName
+    && visitRow.visitDate.startsWith(examined.appointmentDate.slice(0, 10)), visitRow);
+  check('clearing the prescription removes it', !(await saveVisit(A, { fkAppointmentId: examined.id, notes: 'ملاحظة' })).data.prescription
+    && (await call('GET', 'prescriptions', { token: A })).data.length === 0);
+  check("another doctor can't reach the visit", (await call('GET', `visits/${visitRow.id}`, { token: B })).status === 404
+    && (await saveVisit(B, { fkAppointmentId: examined.id, notes: 'x' })).status === 404
+    && (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: B })).data.length === 0);
+  check('visits are counted on the patient', (await call('GET', `patients/${examined.fkPatientId}`, { token: A })).data.visitsCount === 1);
+  check('a visit and a prescription can’t be deleted', (await call('DELETE', `visits/${visitRow.id}`, { token: A })).status === 403
+    && (await call('DELETE', 'prescriptions/1', { token: A })).status === 403);
+}
+check('prescriptions start in the doctor’s name', (await call('GET', 'doctor-settings/prescription', { token: A })).data.brandingType === 1);
+check('refuses an unknown prescription branding', (await call('PUT', 'doctor-settings/prescription', { token: A, body: { brandingType: 7 } })).status === 400);
+
 // ── Uploads and payment ──
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)]);
 const upload = (content, name, type, fields = {}) => {
@@ -218,7 +253,7 @@ check('assistant signs in', S && signIn.data.role === 1, signIn.json);
 for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches'])
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
-for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'subscriptions/current',
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'visits/by-patient/1', 'subscriptions/current',
   'page-sections/by-doctor', 'page-texts', 'portfolio-items', 'referrals', 'whatsapp-messages', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);

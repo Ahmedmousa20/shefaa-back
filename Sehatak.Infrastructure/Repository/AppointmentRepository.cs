@@ -32,6 +32,7 @@ public class AppointmentRepository(ApplicationDbContext context)
 
         if (filter.FromDate is { } from) query = query.Where(a => a.AppointmentDate >= from);
         if (filter.ToDate is { } to) query = query.Where(a => a.AppointmentDate <= to);
+        if (filter.PatientId is { } patientId) query = query.Where(a => a.FkPatientId == patientId);
         if (filter.BranchId is { } branchId) query = query.Where(a => a.FkBranchId == branchId);
         if (filter.VisitType is { } visitType) query = query.Where(a => a.VisitType == (int)visitType);
         if (filter.BookingSource is { } source) query = query.Where(a => a.BookingSource == (int)source);
@@ -48,7 +49,7 @@ public class AppointmentRepository(ApplicationDbContext context)
 
         var total = await query.CountAsync();
 
-        var byDay = filter is { FromDate: null, ToDate: not null }
+        var byDay = filter is { FromDate: null, ToDate: not null } or { PatientId: not null }
             ? query.OrderByDescending(a => a.AppointmentDate)
             : query.OrderBy(a => a.AppointmentDate);
 

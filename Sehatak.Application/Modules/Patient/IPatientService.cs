@@ -10,6 +10,4 @@ public interface IPatientService : IGenericService<Core.Entities.Patient, Patien
 {
     Task<ApiResponse<PatientModel>> CreateAsync(PatientModel model, int doctorId);
     Task<PatientModel> GetOrCreateByMobileAsync(string mobile, string name, int doctorId);
-    Task UpdateChronicDiseasesAsync(int patientId, List<string> diseases);
-    Task<IEnumerable<PatientModel>> GetByDoctorIdAsync(int doctorId);
 }
