@@ -44,6 +44,8 @@ public class MappingProfile : Profile
         // ── Branch ──
         CreateMap<Branch, BranchModel>()
             .ForMember(d => d.CityName, opt => opt.MapFrom(s => s.City != null ? s.City.Name : null))
+            .ForMember(d => d.CityNameAr, opt => opt.MapFrom(s => s.City != null ? s.City.NameAr : null))
+            .ForMember(d => d.TodayBookingsCount, opt => opt.Ignore())
             .ForMember(d => d.WorkingDays, opt => opt.MapFrom(s => s.WorkingDays));
         CreateMap<BranchModel, Branch>()
             .ForMember(d => d.City, opt => opt.Ignore())

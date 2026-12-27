@@ -66,7 +66,7 @@ public class PublicDoctorController : ControllerBase
                 FollowupFee = b.FollowupFee,
                 ConsultationDuration = b.ConsultationDuration,
                 FollowupDuration = b.FollowupDuration,
-                ActiveDaysCount = b.ActiveDaysCount,
+                ActiveDaysCount = b.WorkingDays?.Count(d => d.IsActive) ?? 0,
                 WorkingDays = (b.WorkingDays ?? []).Select(wd => new PublicWorkingDayModel
                 {
                     DayOfWeek = wd.DayOfWeek,
