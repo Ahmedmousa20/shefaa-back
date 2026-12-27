@@ -24,6 +24,8 @@ public class WaitingScreenModel
 {
     public string? DoctorName { get; set; }
     public string? CurrentPatientName { get; set; }
+    public int? CurrentQueueNumber { get; set; }
     public string? NextPatientName { get; set; }
+    public int? NextQueueNumber { get; set; }
     public int WaitingCount { get; set; }
 }

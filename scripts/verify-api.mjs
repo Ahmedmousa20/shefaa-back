@@ -97,11 +97,10 @@ const pending = (await list(A)).find(x => x.status === 0);
 check('pending can’t be checked in', (await step('check-in', pending.id)).key === 'BOOKING.INVALID_TRANSITION');
 const edited = await call('PUT', 'appointments', { token: A, body: { ...pending, status: 4, notes: 'ملاحظة' } });
 check('an edit saves the notes and can’t change the status', edited.data.status === 0 && edited.data.notes === 'ملاحظة', edited.json);
-for (const action of ['confirm', 'check-in', 'start-exam', 'complete']) {
-  const r = await step(action, pending.id);
-  check(`${action} works in order`, r.status === 200, r.json);
-}
-check('completed can’t be cancelled', (await step('cancel', pending.id)).status === 400);
+check('confirm works', (await step('confirm', pending.id)).status === 200);
+for (const action of ['check-in', 'no-show'])
+  check(`${action} is refused before the day comes`, (await step(action, pending.id)).key === 'BOOKING.NOT_TODAY');
+check('refuses very long notes', (await call('PUT', 'appointments', { token: A, body: { ...pending, notes: 'x'.repeat(1001) } })).key === 'BOOKING.NOTES_TOO_LONG');
 
 const phone = await clinic(A, { timeSlot: '18:00:00' });
 check("the clinic's own booking is confirmed", phone.data.status === 1, phone.json);
@@ -117,10 +116,22 @@ else {
   const walkIns = [];
   for (const m of ['01200000001', '01200000002']) walkIns.push(await clinic(A, { bookingSource: 2, appointmentDate: today, patientMobile: m }));
   check('two walk-ins without a time join today', walkIns.every(r => r.status === 200), walkIns.map(r => r.json));
-  for (const w of walkIns) await step('check-in', w.data.id);
+  // At the same time, so two arrivals can't get one number
+  await Promise.all(walkIns.map(w => step('check-in', w.data.id)));
   await step('prioritize', walkIns[1].data.id);
   const queue = (await call('GET', 'appointments/queue/today', { token: A })).data;
   check('the urgent patient is first in the waiting column', queue.waiting[0].id === walkIns[1].data.id && queue.waiting.length === 2, queue.waiting);
+  check('each arrival has its own queue number', queue.waiting.map(x => x.queueNumber).sort().join() === '1,2', queue.waiting);
+  for (const action of ['start-exam', 'complete']) {
+    const r = await step(action, walkIns[1].data.id);
+    check(`${action} works in order`, r.status === 200, r.json);
+    if (action === 'start-exam') {
+      const screen = (await call('GET', 'appointments/waiting-screen', { token: A })).data;
+      check('the waiting screen shows the current and the next patient', screen.currentQueueNumber === queue.waiting[0].queueNumber
+        && screen.nextQueueNumber === queue.waiting[1].queueNumber, screen);
+    }
+  }
+  check('completed can’t be cancelled', (await step('cancel', walkIns[1].data.id)).status === 400);
   await step('collect-fee', walkIns[0].data.id);
   check('the fee is marked as paid', (await list(A)).find(x => x.id === walkIns[0].data.id).paymentStatus === 1);
 }

@@ -20,6 +20,7 @@ namespace Sehatak.Application.Modules.Appointment;
 public class AppointmentService : GenericService<Core.Entities.Appointment, AppointmentModel, IAppointmentRepository, AppointmentFilterParams>, IAppointmentService
 {
     private const int MaxClinicBookingDays = 365;
+    private const int MaxNotesLength = 1000;
 
     private static readonly Dictionary<AppointmentStatus, AppointmentStatus[]> ValidTransitions = new()
     {
@@ -89,7 +90,9 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         {
             DoctorName = doctor?.DisplayName,
             CurrentPatientName = queue["withDoctor"].FirstOrDefault()?.PatientName,
+            CurrentQueueNumber = queue["withDoctor"].FirstOrDefault()?.QueueNumber,
             NextPatientName = queue["waiting"].FirstOrDefault()?.PatientName,
+            NextQueueNumber = queue["waiting"].FirstOrDefault()?.QueueNumber,
             WaitingCount = queue["waiting"].Count
         };
     }
@@ -103,8 +106,26 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             throw new BusinessValidationException(
                 $"Cannot change an appointment from {currentStatus} to {newStatus}.", "BOOKING.INVALID_TRANSITION");
 
-        appointment.Status = (int)newStatus;
-        await _repository.SaveChangesAsync();
+        if (newStatus is AppointmentStatus.CheckedIn or AppointmentStatus.NoShow
+            && appointment.AppointmentDate > ClinicClock.Today)
+            throw new BusinessValidationException("This appointment's day hasn't come yet.", "BOOKING.NOT_TODAY");
+
+        if (newStatus == AppointmentStatus.CheckedIn)
+        {
+            // Numbers follow the order of arrival. The lock keeps two arrivals from getting the same one.
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                var last = await _repository.GetLastQueueNumberAsync(appointment.FkDoctorId, appointment.AppointmentDate);
+                appointment.QueueNumber = last + 1;
+                appointment.Status = (int)newStatus;
+                return await _repository.SaveChangesAsync();
+            }, $"queue:{appointment.FkDoctorId}:{appointment.AppointmentDate:yyyyMMdd}");
+        }
+        else
+        {
+            appointment.Status = (int)newStatus;
+            await _repository.SaveChangesAsync();
+        }
 
         return _mapper.Map<AppointmentModel>(appointment);
     }
@@ -325,6 +346,9 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         if (!Enum.IsDefined(model.VisitType) || !Enum.IsDefined(model.BookingSource)
             || !Enum.IsDefined(model.PaymentMethod) || !Enum.IsDefined(model.PaymentStatus))
             throw new BusinessValidationException("The appointment has an unknown option.");
+
+        if (model.Notes?.Length > MaxNotesLength)
+            throw new BusinessValidationException($"Notes can't be longer than {MaxNotesLength} characters.", "BOOKING.NOTES_TOO_LONG");
     }
 
     private static TimeOnly ToSlot(TimeSpan time) =>

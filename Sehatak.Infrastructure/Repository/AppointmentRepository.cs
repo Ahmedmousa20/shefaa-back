@@ -22,4 +22,8 @@ public class AppointmentRepository(ApplicationDbContext context)
             .Include(a => a.Patient)
             .Include(a => a.Branch)
             .ToListAsync();
+
+    public async Task<int> GetLastQueueNumberAsync(int doctorId, DateOnly date) =>
+        await FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == date)
+            .MaxAsync(a => a.QueueNumber) ?? 0;
 }
