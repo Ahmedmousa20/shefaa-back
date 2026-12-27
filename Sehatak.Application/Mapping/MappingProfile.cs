@@ -65,6 +65,7 @@ public class MappingProfile : Profile
         // ── Appointment ──
         CreateMap<Appointment, AppointmentModel>()
             .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : null))
+            .ForMember(d => d.PatientMobile, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Mobile : null))
             .ForMember(d => d.BranchName, opt => opt.MapFrom(s => s.Branch != null ? s.Branch.Name : null));
         CreateMap<AppointmentModel, Appointment>()
             .ForMember(d => d.Patient, opt => opt.Ignore())
