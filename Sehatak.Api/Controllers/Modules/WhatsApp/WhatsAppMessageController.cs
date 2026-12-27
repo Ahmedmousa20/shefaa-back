@@ -21,7 +21,7 @@ public class WhatsAppMessageController : GenericBaseController<Core.Entities.Wha
     public async Task<IActionResult> GetUsage()
     {
         var (sent, limit) = await _whatsAppService.GetMonthlyUsageAsync(GetDoctorId());
-        return Ok(ApiResponse<object>.Success(new { sent, limit }));
+        return Ok(ApiResponse<object>.Success(new { sent, limit, isConnected = _whatsAppService.IsConnected }));
     }
 
     // The rows are the log of what was really sent, so nobody writes them by hand.

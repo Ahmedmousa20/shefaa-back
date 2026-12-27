@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<IAssistantService, AssistantService>();
         services.AddScoped<ISubscriptionService, SubscriptionService>();
         services.AddScoped<IWhatsAppService, WhatsAppService>();
+        services.AddSingleton<IWhatsAppSender, NotConnectedWhatsAppSender>();
         services.AddScoped<IReferralService, ReferralService>();
         services.AddScoped<IPortfolioItemService, PortfolioItemService>();
         services.AddScoped<IPageSectionService, PageSectionService>();
