@@ -1237,6 +1237,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("character varying(500)")
                         .HasColumnName("receipt_image_url");
 
+                    b.Property<DateTime?>("ReceiptRejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("receipt_rejected_at");
+
                     b.Property<int?>("RequestedBillingCycle")
                         .HasColumnType("integer")
                         .HasColumnName("requested_billing_cycle");

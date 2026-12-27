@@ -29,6 +29,8 @@ builder.Services.AddControllers()
     });
 
 // ── Custom model validation response ──
+builder.Services.Configure<Sehatak.Application.Modules.Subscription.PaymentAccountOptions>(
+    builder.Configuration.GetSection(Sehatak.Application.Modules.Subscription.PaymentAccountOptions.Section));
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = context =>

@@ -34,6 +34,10 @@ public class Subscription : TransactionEntityBase
     [Column("requested_billing_cycle")]
     public int? RequestedBillingCycle { get; set; }
 
+    /// <summary>When the last receipt was turned down. Null once another one is sent or a plan is activated.</summary>
+    [Column("receipt_rejected_at")]
+    public DateTime? ReceiptRejectedAt { get; set; }
+
     [Column("activated_at")]
     public DateTime? ActivatedAt { get; set; }
 

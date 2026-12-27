@@ -131,6 +131,7 @@ public class AdminService : IAdminService
         subscription.BillingCycle = (int)billingCycle;
         subscription.Status = (int)SubscriptionStatus.Active;
         subscription.ActivatedAt = now;
+        subscription.ReceiptRejectedAt = null;
         subscription.RequestedPlan = null;
         subscription.RequestedBillingCycle = null;
         subscription.ExpiresAt = billingCycle == BillingCycle.Annual ? start.AddYears(1) : start.AddMonths(1);
@@ -151,6 +152,7 @@ public class AdminService : IAdminService
             : SubscriptionStatus.Active;
 
         subscription.Status = (int)status;
+        subscription.ReceiptRejectedAt = DateTime.UtcNow;
         subscription.RequestedPlan = null;
         subscription.RequestedBillingCycle = null;
         await _subscriptionRepo.SaveChangesAsync();

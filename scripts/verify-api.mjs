@@ -1,6 +1,7 @@
 // End-to-end checks of the booking, permission and plan rules against a running API.
 // It creates doctors, patients and bookings, so point it at a separate database, never at real data.
 //   node scripts/verify-api.mjs http://localhost:52700
+// Run that API with PaymentAccounts__InstaPay__Account set to a test value, and without a Vodafone Cash account.
 // ADMIN_EMAIL and ADMIN_PASSWORD must match the Admin section that API runs with.
 const base = process.argv[2];
 if (!base) throw new Error('Usage: node scripts/verify-api.mjs <api url>');
@@ -338,8 +339,16 @@ check('refuses a photo over 4 MB', (await call('PUT', 'doctors/photo', { token: 
 check('plans come from the database', (await call('GET', 'subscriptions/plans')).data.map(p => p.priceMonthly).join() === '499,999,2499');
 const receipt = fields => call('POST', 'subscriptions/upload-receipt', { token: A, form: upload(png, 'r.png', 'image/png', fields) });
 check('refuses a receipt without a plan', (await receipt({})).status === 400);
+for (const [name, fields, key] of [
+  ['the trial as a plan', { plan: 0, billingCycle: 0, paymentMethod: 'instapay' }, 'PLAN.INVALID_CHOICE'],
+  ['a yearly plan without a yearly price', { plan: 2, billingCycle: 1, paymentMethod: 'instapay' }, 'PLAN.NO_ANNUAL_PRICE'],
+  ['a payment method that isn’t set up', { plan: 2, billingCycle: 0, paymentMethod: 'vodafone_cash' }, 'PLAN.METHOD_NOT_AVAILABLE'],
+]) check(`refuses ${name}`, (await receipt(fields)).key === key);
+check('refuses a receipt that isn’t an image', (await call('POST', 'subscriptions/upload-receipt', { token: A, form: upload('<b>x</b>', 'r.png', 'image/png', { plan: 2, billingCycle: 0, paymentMethod: 'instapay' }) })).key === 'FILE.INVALID_TYPE');
+check('lists the accounts that are set up', (await call('GET', 'subscriptions/payment-accounts', { token: A })).data.map(x => x.method).join() === 'instapay');
 const paid = await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
 check('accepts a receipt for Pro', paid.status === 200, paid.json);
+check('a second receipt waits for the first', (await receipt({ plan: 1, billingCycle: 0, paymentMethod: 'instapay' })).key === 'PLAN.ALREADY_PENDING');
 const usage = (await call('GET', 'subscriptions/plan-limits', { token: A })).data;
 check('the trial limits stay until the review', usage.plan === 0 && usage.branches.limit === 1, usage);
 
@@ -350,6 +359,11 @@ const review = (await call('POST', 'admin/subscriptions/GetWithPaging', { token:
 check('the admin sees what was asked for', review.requestedPlan === 2 && review.paymentMethod === 'instapay', review);
 check('the admin opens the receipt', (await call('GET', `admin/subscriptions/${review.id}/receipt`, { token: ADMIN })).status === 200);
 check('a doctor can’t open it', (await call('GET', `admin/subscriptions/${review.id}/receipt`, { token: A })).status === 403);
+await call('POST', `admin/subscriptions/${review.id}/reject`, { token: ADMIN });
+const rejected = (await call('GET', 'subscriptions/current', { token: A })).data;
+check('the doctor learns that the receipt was rejected', rejected.status === 0 && !!rejected.receiptRejectedAt, rejected);
+await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
+check('a new receipt clears the rejection', (await call('GET', 'subscriptions/current', { token: A })).data.receiptRejectedAt == null);
 await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
 check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
 

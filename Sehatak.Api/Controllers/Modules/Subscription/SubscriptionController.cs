@@ -38,9 +38,16 @@ public class SubscriptionController : GenericBaseController<Core.Entities.Subscr
         return Ok(ApiResponse<IEnumerable<SubscriptionPlanModel>>.Success(result));
     }
 
+    [HttpGet("payment-accounts")]
+    public IActionResult GetPaymentAccounts() =>
+        Ok(ApiResponse<IReadOnlyList<PaymentAccountModel>>.Success(_subscriptionService.GetPaymentAccounts()));
+
     [HttpPost("upload-receipt")]
     public async Task<IActionResult> UploadReceipt(IFormFile file, [FromForm] PaymentRequestModel request)
     {
+        // Before the file is stored
+        await _subscriptionService.EnsureCanPayAsync(GetDoctorId(), request);
+
         await using var content = file.OpenReadStream();
         var path = await _fileStorage.SaveImageAsync(content, $"receipts/{GetDoctorId()}", ReceiptRules);
         await _subscriptionService.SubmitPaymentAsync(GetDoctorId(), request, path);
