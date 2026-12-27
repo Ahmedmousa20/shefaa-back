@@ -64,6 +64,10 @@ public class Doctor : TransactionEntityBase
     [Column("page_template")]
     public int PageTemplate { get; set; }
 
+    /// <summary>The last time the public page was published. Empty on accounts older than the page editor.</summary>
+    [Column("page_published_at")]
+    public DateTime? PagePublishedAt { get; set; }
+
     [Column("whatsapp_opt_in")]
     public bool WhatsappOptIn { get; set; } = true;
 

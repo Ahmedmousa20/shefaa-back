@@ -78,6 +78,7 @@ public class ApplicationDbContext(
     public DbSet<PortfolioItem> PortfolioItems => Set<PortfolioItem>();
     public DbSet<PageSection> PageSections => Set<PageSection>();
     public DbSet<PageText> PageTexts => Set<PageText>();
+    public DbSet<PageDraft> PageDrafts => Set<PageDraft>();
 
     #endregion
 
@@ -99,6 +100,7 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new WorkingDayConfiguration());
         modelBuilder.ApplyConfiguration(new PageSectionConfiguration());
         modelBuilder.ApplyConfiguration(new PageTextConfiguration());
+        modelBuilder.ApplyConfiguration(new PageDraftConfiguration());
         modelBuilder.ApplyConfiguration(new DoctorSettingConfiguration());
         modelBuilder.ApplyConfiguration(new RefreshTokenConfiguration());
         modelBuilder.ApplyConfiguration(new SubscriptionPlanConfiguration());
@@ -176,6 +178,7 @@ public class ApplicationDbContext(
         modelBuilder.Entity<PortfolioItem>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PageSection>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PageText>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<PageDraft>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<DoctorSetting>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<DoctorQualification>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<DoctorServiceEntity>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);

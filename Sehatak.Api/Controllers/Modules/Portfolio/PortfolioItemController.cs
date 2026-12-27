@@ -1,27 +1,27 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Sehatak.Api.Controllers.GenericBase;
 using Sehatak.Application.Modules.Portfolio;
 using Sehatak.Core.Enums;
-using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Controllers.Modules.Portfolio;
 
+/// <summary>The published portfolio, to read. The page editor changes it.</summary>
+[ApiController]
+[Authorize]
 [Route("api/portfolio-items")]
-public class PortfolioItemController : GenericBaseController<Core.Entities.PortfolioItem, PortfolioItemModel, IPortfolioItemService, BaseFilterParams>
+public class PortfolioItemController : ControllerBase
 {
-    private readonly IPortfolioItemService _portfolioService;
+    private readonly IPortfolioItemService _service;
 
-    public PortfolioItemController(IPortfolioItemService service) : base(service)
+    public PortfolioItemController(IPortfolioItemService service)
     {
-        _portfolioService = service;
+        _service = service;
     }
 
     [HttpGet("by-type")]
-    public async Task<IActionResult> GetByType([FromQuery] PortfolioItemType type)
-    {
-        var result = await _portfolioService.GetByDoctorAndTypeAsync(GetDoctorId(), type);
-        return Ok(ApiResponse<IEnumerable<PortfolioItemModel>>.Success(result));
-    }
+    public async Task<IActionResult> GetByType([FromQuery] PortfolioItemType type) =>
+        Ok(ApiResponse<IEnumerable<PortfolioItemModel>>.Success(
+            await _service.GetByDoctorAndTypeAsync((int)HttpContext.Items["DoctorId"]!, type)));
 }

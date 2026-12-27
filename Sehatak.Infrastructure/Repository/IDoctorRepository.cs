@@ -9,4 +9,11 @@ public interface IDoctorRepository : IGenericRepository<Doctor>
 
     /// <summary>The same doctor, tracked, so changes to it are saved.</summary>
     Task<Doctor?> GetForUpdateAsync(int id);
+
+    /// <summary>Everything the public page of an active doctor shows, to read.</summary>
+    Task<Doctor?> GetPageAsync(string slug);
+    Task<Doctor?> GetPageAsync(int id);
+
+    /// <summary>The doctor with the published sections, texts and portfolio, tracked.</summary>
+    Task<Doctor?> GetPageForUpdateAsync(int id);
 }

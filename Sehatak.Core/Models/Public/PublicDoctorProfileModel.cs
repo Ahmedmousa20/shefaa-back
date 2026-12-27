@@ -12,12 +12,19 @@ public class PublicDoctorProfileModel
     public string SpecialtyName { get; set; } = string.Empty;
     public string? SpecialtyNameAr { get; set; }
     public string? AcademicTitle { get; set; }
+    public string? Bio { get; set; }
     public string? PhotoUrl { get; set; }
     public int YearsOfExperience { get; set; }
     public string? Whatsapp { get; set; }
     public string? FacebookUrl { get; set; }
     public string? InstagramUrl { get; set; }
     public PageTemplate PageTemplate { get; set; }
+
+    // ── Booking ──
+    public bool AutoConfirmOnline { get; set; }
+    public int BookingWindowDays { get; set; }
+    public bool AcceptCash { get; set; }
+    public bool AcceptElectronic { get; set; }
 
     // ── Stats ──
     public int BranchesCount { get; set; }
@@ -26,7 +33,7 @@ public class PublicDoctorProfileModel
     public List<string> Qualifications { get; set; } = [];
     public List<string> Services { get; set; } = [];
     public List<PublicBranchModel> Branches { get; set; } = [];
-    public List<PublicPortfolioItemModel> PortfolioItems { get; set; } = [];
+    public List<PortfolioEntryModel> PortfolioItems { get; set; } = [];
     public List<PublicPageSectionModel> PageSections { get; set; } = [];
 
     // ── Page Texts (per language) ──
@@ -39,6 +46,7 @@ public class PublicBranchModel
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? CityName { get; set; }
+    public string? CityNameAr { get; set; }
     public string? Address { get; set; }
     public decimal ConsultationFee { get; set; }
     public decimal FollowupFee { get; set; }
@@ -54,13 +62,6 @@ public class PublicWorkingDayModel
     public bool IsActive { get; set; }
     public TimeSpan FromTime { get; set; }
     public TimeSpan ToTime { get; set; }
-}
-
-public class PublicPortfolioItemModel
-{
-    public PortfolioItemType ItemType { get; set; }
-    public string Content { get; set; } = string.Empty;
-    public int SortOrder { get; set; }
 }
 
 public class PublicPageSectionModel

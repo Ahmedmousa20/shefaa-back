@@ -1,28 +1,26 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Sehatak.Api.Controllers.GenericBase;
 using Sehatak.Application.Modules.PageConfig;
-using Sehatak.Core.Entities;
-using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Controllers.Modules.PageConfig;
 
+/// <summary>The published texts, to read. The page editor changes them.</summary>
+[ApiController]
+[Authorize]
 [Route("api/page-texts")]
-public class PageTextController : GenericBaseController<PageText, PageTextModel, IPageTextService, BaseFilterParams>
+public class PageTextController : ControllerBase
 {
-    private readonly IPageTextService _pageTextService;
+    private readonly IPageTextService _service;
 
-    public PageTextController(IPageTextService service) : base(service)
+    public PageTextController(IPageTextService service)
     {
-        _pageTextService = service;
+        _service = service;
     }
 
     [HttpGet("by-language")]
-    public async Task<IActionResult> GetByLanguage([FromQuery] string lang = "ar")
-    {
-        var doctorId = GetDoctorId();
-        var result = await _pageTextService.GetByDoctorAndLanguageAsync(doctorId, lang);
-        return Ok(ApiResponse<PageTextModel>.Success(result));
-    }
+    public async Task<IActionResult> GetByLanguage([FromQuery] string lang = "ar") =>
+        Ok(ApiResponse<PageTextModel>.Success(
+            await _service.GetByDoctorAndLanguageAsync((int)HttpContext.Items["DoctorId"]!, lang)));
 }
