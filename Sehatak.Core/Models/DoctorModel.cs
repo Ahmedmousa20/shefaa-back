@@ -8,6 +8,7 @@ public class DoctorModel
     public string DisplayName { get; set; } = string.Empty;
     public int FkSpecialtyId { get; set; }
     public string? SpecialtyName { get; set; }
+    public string? SpecialtyNameAr { get; set; }
     public string? AcademicTitle { get; set; }
     public string? Bio { get; set; }
     public string? PhotoUrl { get; set; }

@@ -257,6 +257,26 @@ public class AuthService : IAuthService
         return await SignInAsync(stored.Doctor!, stored.Assistant);
     }
 
+    public async Task<TokenModel> ChangePasswordAsync(int doctorId, ChangePasswordModel model)
+    {
+        var doctor = await _doctorRepo.GetByIdAsync(doctorId)
+            ?? throw new NotFoundException($"Doctor {doctorId} not found.");
+
+        if (!BCrypt.Net.BCrypt.Verify(model.CurrentPassword, doctor.PasswordHash))
+            throw new BusinessValidationException("The current password is wrong.", "AUTH.WRONG_PASSWORD");
+        if (model.NewPassword == model.CurrentPassword)
+            throw new BusinessValidationException("Choose a password you don't use now.", "AUTH.SAME_PASSWORD");
+
+        return await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            doctor.PasswordHash = BCrypt.Net.BCrypt.HashPassword(model.NewPassword);
+            doctor.PasswordChangedAt = PasswordStamp.Now;
+            await _doctorRepo.SaveChangesAsync();
+            await _refreshTokenRepo.RevokeAllAsync(doctorId, null);
+            return await SignInAsync(doctor);
+        });
+    }
+
     public async Task LogoutAsync(string refreshToken)
     {
         var stored = await _refreshTokenRepo.GetByHashAsync(Hash(refreshToken));
@@ -316,7 +336,8 @@ public class AuthService : IAuthService
             new Claim(ClaimTypes.Name, displayName),
             new Claim("Slug", slug),
             new Claim(ClaimTypes.Role, role.ToString()),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64)
         };
         if (doctorId != null)
             claims.Add(new Claim("DoctorId", doctorId.Value.ToString()));

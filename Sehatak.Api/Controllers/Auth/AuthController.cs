@@ -72,6 +72,16 @@ public class AuthController : ControllerBase
         return Ok(ApiResponse<bool>.Success(true));
     }
 
+    [HttpPut("password")]
+    [Authorize]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordModel model)
+    {
+        var doctorId = HttpContext.Items["DoctorId"] as int?
+            ?? throw new UnauthorizedAccessException("Doctor ID not found in token.");
+        return Ok(ApiResponse<TokenModel>.Success(await _authService.ChangePasswordAsync(doctorId, model)));
+    }
+
     [HttpGet("check-slug/{slug}")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.PublicRead)]

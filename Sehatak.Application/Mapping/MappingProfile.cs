@@ -24,12 +24,14 @@ public class MappingProfile : Profile
         // ── Doctor ──
         CreateMap<Doctor, DoctorModel>()
             .ForMember(d => d.SpecialtyName, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.Name : null))
+            .ForMember(d => d.SpecialtyNameAr, opt => opt.MapFrom(s => s.Specialty != null ? s.Specialty.NameAr : null))
             .ForMember(d => d.Qualifications, opt => opt.MapFrom(s =>
                 s.Qualifications != null ? s.Qualifications.OrderBy(q => q.SortOrder).Select(q => q.Title).ToList() : new List<string>()))
             .ForMember(d => d.Services, opt => opt.MapFrom(s =>
                 s.Services != null ? s.Services.OrderBy(sv => sv.SortOrder).Select(sv => sv.Name).ToList() : new List<string>()));
         CreateMap<DoctorModel, Doctor>()
             .ForMember(d => d.PasswordHash, opt => opt.Ignore())
+            .ForMember(d => d.PasswordChangedAt, opt => opt.Ignore())
             // Set by sign-up, the admin or their own endpoints, never by a profile update
             .ForMember(d => d.IsActive, opt => opt.Ignore())
             .ForMember(d => d.TrialEndDate, opt => opt.Ignore())
@@ -96,6 +98,7 @@ public class MappingProfile : Profile
             .ForMember(d => d.Password, opt => opt.Ignore());
         CreateMap<AssistantModel, Assistant>()
             .ForMember(d => d.PasswordHash, opt => opt.Ignore())
+            .ForMember(d => d.PasswordChangedAt, opt => opt.Ignore())
             .ForMember(d => d.Doctor, opt => opt.Ignore());
 
         // ── Subscription ──
