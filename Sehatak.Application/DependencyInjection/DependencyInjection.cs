@@ -8,6 +8,7 @@ using Sehatak.Application.Modules.Assistant;
 using Sehatak.Application.Modules.Auth;
 using Sehatak.Application.Modules.Branch;
 using Sehatak.Application.Modules.Dashboard;
+using Sehatak.Application.Modules.Demo;
 using Sehatak.Application.Modules.Doctor;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Lookup;
@@ -80,6 +81,7 @@ public static class DependencyInjection
 
         // ── Platform administration ──
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IDemoRequestService, DemoRequestService>();
 
         // ── Unit (Service Aggregator) ──
         services.AddScoped<IUnit, Unit>();

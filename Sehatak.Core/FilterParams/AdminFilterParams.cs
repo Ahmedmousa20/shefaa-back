@@ -16,3 +16,10 @@ public class AdminSubscriptionFilterParams
     public string? Search { get; set; }
     public SubscriptionStatus? Status { get; set; }
 }
+
+public class AdminDemoRequestFilterParams
+{
+    /// <summary>Matches the name or mobile.</summary>
+    public string? Search { get; set; }
+    public bool? IsContacted { get; set; }
+}
