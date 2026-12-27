@@ -22,33 +22,13 @@ public class DoctorController : GenericBaseController<Core.Entities.Doctor, Doct
         _fileStorage = fileStorage;
     }
 
-    [HttpGet("qualifications")]
-    public async Task<IActionResult> GetQualifications()
-    {
-        var result = await _doctorService.GetQualificationsAsync(GetDoctorId());
-        return Ok(ApiResponse<IEnumerable<string>>.Success(result));
-    }
+    [HttpGet("me")]
+    public async Task<IActionResult> GetProfile() =>
+        Ok(ApiResponse<DoctorModel>.Success(await _doctorService.GetProfileAsync(GetDoctorId())));
 
-    [HttpPut("qualifications")]
-    public async Task<IActionResult> UpdateQualifications([FromBody] List<string> qualifications)
-    {
-        await _doctorService.UpdateQualificationsAsync(GetDoctorId(), qualifications);
-        return Ok(ApiResponse<bool>.Success(true));
-    }
-
-    [HttpGet("services")]
-    public async Task<IActionResult> GetServices()
-    {
-        var result = await _doctorService.GetServicesAsync(GetDoctorId());
-        return Ok(ApiResponse<IEnumerable<string>>.Success(result));
-    }
-
-    [HttpPut("services")]
-    public async Task<IActionResult> UpdateServices([FromBody] List<string> services)
-    {
-        await _doctorService.UpdateServicesAsync(GetDoctorId(), services);
-        return Ok(ApiResponse<bool>.Success(true));
-    }
+    [HttpPut("slug")]
+    public async Task<IActionResult> UpdateSlug([FromBody] UpdateSlugModel model) =>
+        Ok(ApiResponse<string>.Success(await _doctorService.UpdateSlugAsync(GetDoctorId(), model.Slug)));
 
     [HttpPut("photo")]
     public async Task<IActionResult> UpdatePhoto(IFormFile file)

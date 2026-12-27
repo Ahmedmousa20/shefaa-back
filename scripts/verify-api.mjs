@@ -223,6 +223,53 @@ else {
 check('prescriptions start in the doctor’s name', (await call('GET', 'doctor-settings/prescription', { token: A })).data.brandingType === 1);
 check('refuses an unknown prescription branding', (await call('PUT', 'doctor-settings/prescription', { token: A, body: { brandingType: 7 } })).status === 400);
 
+// ── Settings ──
+const saveProfile = (token, body) => call('PUT', 'doctors', { token, body });
+const mine = (await call('GET', 'doctors/me', { token: B })).data;
+const profile = { ...mine, displayName: '  د. اختبار ب ', whatsapp: '٠١٠٩٩٩٩٠٠٠١', phone: '02 2345 6789', yearsOfExperience: 9, bio: 'نبذة', academicTitle: 'استشاري',
+  qualifications: ['بكالوريوس', ' ', 'ماجستير', 'بكالوريوس'], services: ['حشو'], facebookUrl: 'facebook.com/test', instagramUrl: '', pageTemplate: 2, slug: 'stolen' };
+const savedProfile = (await saveProfile(B, profile)).data;
+check('the profile saves clean values', savedProfile.displayName === 'د. اختبار ب' && savedProfile.whatsapp === '01099990001' && savedProfile.phone === '0223456789'
+  && savedProfile.qualifications.join() === 'بكالوريوس,ماجستير' && savedProfile.services.join() === 'حشو' && savedProfile.facebookUrl === 'https://facebook.com/test', savedProfile);
+check('a profile update leaves the link and the template', savedProfile.slug === mine.slug && savedProfile.pageTemplate === mine.pageTemplate, savedProfile);
+check('the lists show on the public page', (await call('GET', `public/doctors/${mine.slug}`)).data.services.join() === 'حشو');
+for (const [name, change, key] of [
+  ['an empty name', { displayName: ' ' }, 'SETTINGS.NAME_REQUIRED'], ['an unknown specialty', { fkSpecialtyId: 99999 }, 'SETTINGS.INVALID_SPECIALTY'],
+  ['a bad WhatsApp number', { whatsapp: '123' }, 'BOOKING.INVALID_MOBILE'], ['a bad phone', { phone: 'abc' }, 'SETTINGS.INVALID_PHONE'],
+  ['99 years of experience', { yearsOfExperience: 99 }, 'SETTINGS.INVALID_EXPERIENCE'], ['a script as a social link', { facebookUrl: 'javascript:alert(1)//facebook.com' }, 'SETTINGS.INVALID_SOCIAL_URL'],
+  ['another site as Instagram', { instagramUrl: 'https://evil.example/instagram.com' }, 'SETTINGS.INVALID_SOCIAL_URL'], ['31 services', { services: Array.from({ length: 31 }, (_, i) => `s${i}`) }, 'SETTINGS.LIST_TOO_LONG'],
+]) check(`the profile refuses ${name}`, (r => r.status === 400 && r.key === key)(await saveProfile(B, { ...profile, ...change })));
+check("a doctor can't save another's profile", (await saveProfile(B, { ...profile, id: me.id })).status === 404);
+
+const saveSlug = (token, value) => call('PUT', 'doctors/slug', { token, body: { slug: value } });
+check('the link refuses a bad shape', (await saveSlug(B, 'Bad Link')).key === 'AUTH.INVALID_SLUG');
+check('the link refuses a taken one', (await saveSlug(B, slug)).status === 409);
+check('a new link replaces the old one', (await saveSlug(B, `new-${run}`)).data === `new-${run}` && (await call('GET', `public/doctors/new-${run}`)).status === 200
+  && (await call('GET', `public/doctors/${mine.slug}`)).status === 404);
+const linkRace = await Promise.all([saveSlug(A, `race-${run}`), saveSlug(B, `race-${run}`)]);
+check('two doctors can’t take one link together', linkRace.map(r => r.status).sort().join() === '200,409', linkRace.map(r => r.json));
+await saveSlug(A, slug);
+
+const booking = { autoConfirmOnline: false, bookingWindowDays: 14, acceptCash: false, acceptElectronic: true, notifyMobile: '+20 101 234 5678' };
+const saveBooking = body => call('PUT', 'doctor-settings/booking', { token: A, body });
+check('booking settings save', (await saveBooking(booking)).data.notifyMobile === '01012345678');
+check('one payment method has to stay on', (await saveBooking({ ...booking, acceptElectronic: false })).key === 'SETTINGS.PAYMENT_METHOD_REQUIRED');
+check('refuses a bad alert number', (await saveBooking({ ...booking, notifyMobile: '12' })).key === 'BOOKING.INVALID_MOBILE');
+check('a booking can’t use a method that is off', (await clinic(A, { timeSlot: '20:20:00', paymentMethod: 0, patientMobile: '01155550010' })).key === 'BOOKING.PAYMENT_NOT_ACCEPTED');
+const electronic = await clinic(A, { timeSlot: '20:20:00', paymentMethod: 1, patientMobile: '01155550010' });
+check('and can use one that is on', electronic.status === 200, electronic.json);
+await saveBooking({ ...booking, acceptCash: true });
+check('a domain is checked', (await call('PUT', 'doctor-settings/domain', { token: A, body: { customDomain: 'http://x' } })).key === 'SETTINGS.INVALID_DOMAIN'
+  && (await call('PUT', 'doctor-settings/domain', { token: A, body: { customDomain: 'WWW.Example.com' } })).data.customDomain === 'www.example.com');
+
+const refer = (token, extra = {}) => call('POST', 'referrals', { token, body: { colleagueName: 'د. زميل', colleagueMobile: '01055554444', status: 'rewarded', ...extra } });
+const referral = await refer(A);
+check('a referral starts pending, whatever the request says', referral.data?.status === 'pending', referral.json);
+check('the same colleague only once', (await refer(A)).key === 'REFERRAL.ALREADY_SENT');
+check('refuses a referral with a bad mobile', (await refer(A, { colleagueMobile: '1' })).key === 'BOOKING.INVALID_MOBILE');
+check('a doctor can’t change a referral', (await call('PUT', 'referrals', { token: A, body: { ...referral.data, status: 'rewarded' } })).status === 403);
+check("another doctor doesn't see it", (await call('GET', 'referrals', { token: B })).data.length === 0);
+
 // ── Uploads and payment ──
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)]);
 const upload = (content, name, type, fields = {}) => {
@@ -264,10 +311,10 @@ check('the doctor adds an assistant', created.status === 200, created.json);
 const signIn = await call('POST', 'auth/login-assistant', { body: { email: assistantBody.email, password: PASSWORD } });
 const S = signIn.data.token;
 check('assistant signs in', S && signIn.data.role === 1, signIn.json);
-for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches'])
+for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches', 'doctor-settings/payment-methods'])
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
-for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'visits/by-patient/1', 'subscriptions/current',
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'subscriptions/current',
   'page-sections/by-doctor', 'page-texts', 'portfolio-items', 'referrals', 'whatsapp-messages', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
@@ -283,6 +330,20 @@ check('reusing it ends the newer session too', (await refresh(renewed.data.refre
 await call('PUT', 'assistants', { token: A, body: { ...created.data, isActive: false } });
 check('a deactivated assistant is stopped at once', (await call('GET', 'appointments', { token: S })).status === 401);
 check('no token gives 401 with an error body', (r => r.status === 401 && r.key === 'AUTH.UNAUTHORIZED')(await call('GET', 'patients')));
+
+// ── Password ──
+console.log('waiting a minute: sign-in requests are limited');
+await new Promise(resolve => setTimeout(resolve, 61_000));
+const changePassword = (token, currentPassword, newPassword) => call('PUT', 'auth/password', { token, body: { currentPassword, newPassword } });
+check('the current password has to be right', (await changePassword(A, 'wrong-one', 'Another-123')).key === 'AUTH.WRONG_PASSWORD');
+check('the new password has to be new', (await changePassword(A, PASSWORD, PASSWORD)).key === 'AUTH.SAME_PASSWORD');
+check('and 8 characters long', (await changePassword(A, PASSWORD, 'short')).status === 400);
+const changed = await changePassword(A, PASSWORD, 'Another-123');
+check('the password changes', changed.data?.token, changed.json);
+check('the old sign-in ends at once', (await call('GET', 'patients', { token: A })).status === 401 && (await refresh(a.result.data.refreshToken)).status === 401);
+check('this device stays signed in', (await call('GET', 'patients', { token: changed.data.token })).status === 200);
+check('only the new password signs in', !(await call('POST', 'auth/login', { body: { email: a.body.email, password: PASSWORD } })).data?.token
+  && (await call('POST', 'auth/login', { body: { email: a.body.email, password: 'Another-123' } })).data?.token);
 
 let limited = false;
 for (let i = 0; i < 12 && !limited; i++) limited = (await call('POST', 'auth/login', { body: { email: a.body.email, password: 'wrong' } })).status === 429;

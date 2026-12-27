@@ -188,6 +188,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_changed_at");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -363,6 +367,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Property<int>("PageTemplate")
                         .HasColumnType("integer")
                         .HasColumnName("page_template");
+
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_changed_at");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()

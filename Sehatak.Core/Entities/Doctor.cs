@@ -45,6 +45,10 @@ public class Doctor : TransactionEntityBase
     [Column("password_hash")]
     public string PasswordHash { get; set; } = null!;
 
+    /// <summary>Access tokens issued before this moment no longer work.</summary>
+    [Column("password_changed_at")]
+    public DateTime? PasswordChangedAt { get; set; }
+
     [MaxLength(500)]
     [Column("facebook_url")]
     public string? FacebookUrl { get; set; }

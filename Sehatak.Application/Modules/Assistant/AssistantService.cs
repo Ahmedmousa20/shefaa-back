@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
 using Sehatak.Application.Modules.Subscription;
+using Sehatak.Core.Common;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
@@ -74,7 +75,10 @@ public class AssistantService : GenericService<Core.Entities.Assistant, Assistan
             assistant.Email = dto.Email;
             assistant.IsActive = dto.IsActive;
             if (hasNewPassword)
+            {
                 assistant.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
+                assistant.PasswordChangedAt = PasswordStamp.Now;
+            }
             await _repository.SaveChangesAsync();
 
             if (hasNewPassword || !dto.IsActive)

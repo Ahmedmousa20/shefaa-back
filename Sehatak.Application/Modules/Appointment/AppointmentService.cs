@@ -241,9 +241,15 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         var patient = await _patientService.GetOrCreateByMobileAsync(
             model.PatientMobile!, model.PatientName!, branch.FkDoctorId);
 
+        var settings = await _settingService.GetBookingSettingsAsync(branch.FkDoctorId);
+        // The public page doesn't ask how the patient will pay at the clinic
+        if (isOnline)
+            model.PaymentMethod = settings.AcceptCash ? PaymentMethod.Cash : PaymentMethod.Electronic;
+        else
+            EnsureAccepted(model.PaymentMethod, settings);
+
         // A booking the clinic makes itself needs no approval
-        var isConfirmed = !isOnline
-            || (await _settingService.GetBookingSettingsAsync(branch.FkDoctorId)).AutoConfirmOnline;
+        var isConfirmed = !isOnline || settings.AutoConfirmOnline;
 
         var appointment = new Core.Entities.Appointment
         {
@@ -286,6 +292,9 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         var date = DateOnly.FromDateTime(dto.AppointmentDate);
         var slot = dto.TimeSlot == null ? appointment.TimeSlot : ToSlot(dto.TimeSlot.Value);
         var visitTypeChanged = appointment.VisitType != (int)dto.VisitType;
+        // An appointment keeps a method the clinic has turned off since
+        if (appointment.PaymentMethod != (int)dto.PaymentMethod)
+            EnsureAccepted(dto.PaymentMethod, await _settingService.GetBookingSettingsAsync(appointment.FkDoctorId));
 
         var isMoved = appointment.FkBranchId != branch.Id
             || appointment.AppointmentDate != date
@@ -359,6 +368,12 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
 
         model.PatientName = model.PatientName.Trim();
         model.PatientMobile = mobile;
+    }
+
+    private static void EnsureAccepted(PaymentMethod method, PaymentMethodsModel accepted)
+    {
+        if (method == PaymentMethod.Cash ? !accepted.AcceptCash : !accepted.AcceptElectronic)
+            throw new BusinessValidationException("The clinic doesn't take this payment method.", "BOOKING.PAYMENT_NOT_ACCEPTED");
     }
 
     private static void EnsureDefined(AppointmentModel model)

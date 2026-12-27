@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Setting;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -28,6 +29,27 @@ public class DoctorSettingController : ControllerBase
     [HttpPut("booking")]
     public async Task<IActionResult> UpdateBooking([FromBody] BookingSettingsModel model) =>
         Ok(ApiResponse<BookingSettingsModel>.Success(await _service.UpdateBookingSettingsAsync(DoctorId, model)));
+
+    /// <summary>The booking dialog needs these, so assistants can read them.</summary>
+    [HttpGet("payment-methods")]
+    [AssistantAllowed]
+    public async Task<IActionResult> GetPaymentMethods()
+    {
+        var settings = await _service.GetBookingSettingsAsync(DoctorId);
+        return Ok(ApiResponse<PaymentMethodsModel>.Success(new PaymentMethodsModel
+        {
+            AcceptCash = settings.AcceptCash,
+            AcceptElectronic = settings.AcceptElectronic
+        }));
+    }
+
+    [HttpGet("domain")]
+    public async Task<IActionResult> GetDomain() =>
+        Ok(ApiResponse<DomainSettingsModel>.Success(await _service.GetDomainSettingsAsync(DoctorId)));
+
+    [HttpPut("domain")]
+    public async Task<IActionResult> UpdateDomain([FromBody] DomainSettingsModel model) =>
+        Ok(ApiResponse<DomainSettingsModel>.Success(await _service.UpdateDomainSettingsAsync(DoctorId, model)));
 
     [HttpGet("prescription")]
     public async Task<IActionResult> GetPrescription() =>

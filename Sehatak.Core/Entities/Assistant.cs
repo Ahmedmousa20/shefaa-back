@@ -22,6 +22,10 @@ public class Assistant : TransactionEntityBase
     [Column("password_hash")]
     public string PasswordHash { get; set; } = null!;
 
+    /// <summary>Access tokens issued before this moment no longer work.</summary>
+    [Column("password_changed_at")]
+    public DateTime? PasswordChangedAt { get; set; }
+
     [Column("is_active")]
     public bool IsActive { get; set; } = true;
 

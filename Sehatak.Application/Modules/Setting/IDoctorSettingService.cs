@@ -8,4 +8,6 @@ public interface IDoctorSettingService
     Task<BookingSettingsModel> UpdateBookingSettingsAsync(int doctorId, BookingSettingsModel model);
     Task<PrescriptionSettingsModel> GetPrescriptionSettingsAsync(int doctorId);
     Task<PrescriptionSettingsModel> UpdatePrescriptionSettingsAsync(int doctorId, PrescriptionSettingsModel model);
+    Task<DomainSettingsModel> GetDomainSettingsAsync(int doctorId);
+    Task<DomainSettingsModel> UpdateDomainSettingsAsync(int doctorId, DomainSettingsModel model);
 }
