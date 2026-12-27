@@ -12,12 +12,8 @@ using Sehatak.Core.Models.SharedModels.Response;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Local secrets (git-ignored). See appsettings.Local.example.json
-if (builder.Environment.IsDevelopment())
-    builder.Configuration
-        .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
-        .AddEnvironmentVariables() // again, so they still win over the file
-        .AddCommandLine(args);
+// appsettings.json is shared and has no secrets. The secrets are in appsettings.Development.json and
+// appsettings.Production.json, which git ignores.
 
 // ── JSON Serialization ──
 builder.Services.AddControllers()
@@ -79,7 +75,7 @@ builder.Services.AddSwaggerGen(c =>
 // ── JWT Authentication ──
 var jwtKey = builder.Configuration["Jwt:Key"];
 if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
-    throw new InvalidOperationException("Set Jwt:Key to 32 characters or more. See appsettings.Local.example.json.");
+    throw new InvalidOperationException("Set Jwt:Key to 32 characters or more. It goes in the appsettings file of this environment.");
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
