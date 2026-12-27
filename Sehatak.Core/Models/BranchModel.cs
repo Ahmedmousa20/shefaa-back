@@ -8,6 +8,7 @@ public class BranchModel
     public string? NameAr { get; set; }
     public int? FkCityId { get; set; }
     public string? CityName { get; set; }
+    public string? CityNameAr { get; set; }
     public string? Address { get; set; }
     public bool IsActive { get; set; }
     public decimal ConsultationFee { get; set; }
@@ -19,7 +20,6 @@ public class BranchModel
     // Nested working days
     public List<WorkingDayModel>? WorkingDays { get; set; }
 
-    // Computed
+    /// <summary>Today's appointments that weren't cancelled. Only filled in the list of the clinic.</summary>
     public int TodayBookingsCount { get; set; }
-    public int ActiveDaysCount { get; set; }
 }

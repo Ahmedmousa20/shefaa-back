@@ -174,6 +174,20 @@ check('search finds a number typed with Arabic digits', (await find(A, '٠١١٥
 check("search never returns another clinic's patients", (await find(B, '01155550000')).paginationInfo.totalItems === 0);
 check('sign-in returns the specialty in both languages', a.result.data.specialtyName && a.result.data.specialtyNameAr, a.result.data);
 
+// ── Branches ──
+const branchList = async token => (await call('GET', 'branches', { token })).data;
+const main = (await branchList(A))[0];
+const todayCount = (await call('POST', `appointments/GetWithPaging?fromDate=${today}&toDate=${today}&branchId=${main.id}`, { token: A, body: {} })).data.list.filter(x => x.status !== 5).length;
+check("a branch counts today's bookings without the cancelled", main.todayBookingsCount === todayCount, [main.todayBookingsCount, todayCount]);
+check('a branch with bookings can’t be deleted', (r => r.status === 409 && r.key === 'BRANCH.HAS_BOOKINGS')(await call('DELETE', `branches/${main.id}`, { token: A })));
+const onlyBranch = (await branchList(B))[0];
+check('the only branch can’t be deleted', (await call('DELETE', `branches/${onlyBranch.id}`, { token: B })).key === 'BRANCH.LAST_ONE');
+check("another doctor can't delete a branch", (await call('DELETE', `branches/${main.id}`, { token: B })).status === 404);
+for (const [what, change] of [['a blank name', { name: '  ' }], ['a huge fee', { consultationFee: 1e9 }], ['a very long address', { address: 'x'.repeat(501) }],
+  ['a day listed twice', { workingDays: [main.workingDays[0], main.workingDays[0]] }]])
+  check(`a branch refuses ${what}`, (await call('PUT', 'branches', { token: A, body: { ...main, ...change } })).status === 400);
+check('a branch refuses an unknown city', (await call('PUT', 'branches', { token: A, body: { ...main, fkCityId: 999999 } })).status === 404);
+
 // ── Patient file, visits and prescriptions ──
 const patientFile = (await find(A, '01155550000')).list[0];
 check('a list row has the last booking, and skips cancelled ones', /^\d{4}-\d{2}-\d{2}$/.test((await find(A, '01155550001')).list[0].lastBookingDate ?? '') && !patientFile.lastBookingDate, patientFile);
