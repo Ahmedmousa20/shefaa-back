@@ -1,4 +1,5 @@
 using AutoMapper;
+using Microsoft.Extensions.Options;
 using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
 using Sehatak.Core.Common;
@@ -8,6 +9,7 @@ using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Infrastructure.Repository;
+using Sehatak.Infrastructure.UnitOfWork;
 
 namespace Sehatak.Application.Modules.Subscription;
 
@@ -20,6 +22,8 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
     private readonly IGenericRepository<Core.Entities.WhatsAppMessage> _waMessageRepo;
     private readonly IGenericRepository<Core.Entities.Patient> _patientRepo;
     private readonly IGenericRepository<SubscriptionPlanEntity> _planRepo;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly PaymentAccountOptions _accounts;
 
     public SubscriptionService(
         IGenericRepository<Core.Entities.Subscription> repository,
@@ -28,6 +32,8 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         IGenericRepository<Core.Entities.WhatsAppMessage> waMessageRepo,
         IGenericRepository<Core.Entities.Patient> patientRepo,
         IGenericRepository<SubscriptionPlanEntity> planRepo,
+        IUnitOfWork unitOfWork,
+        IOptions<PaymentAccountOptions> accounts,
         IMapper mapper)
         : base(repository, mapper)
     {
@@ -36,6 +42,8 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         _waMessageRepo = waMessageRepo;
         _patientRepo = patientRepo;
         _planRepo = planRepo;
+        _unitOfWork = unitOfWork;
+        _accounts = accounts.Value;
     }
 
     public async Task<SubscriptionModel?> GetCurrentSubscriptionAsync(int doctorId)
@@ -50,25 +58,46 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         return _mapper.Map<IEnumerable<SubscriptionPlanModel>>(plans.OrderBy(p => p.SortOrder));
     }
 
-    public async Task SubmitPaymentAsync(int doctorId, PaymentRequestModel request, string receiptPath)
+    public IReadOnlyList<PaymentAccountModel> GetPaymentAccounts() =>
+        new[] { ("instapay", _accounts.InstaPay), ("vodafone_cash", _accounts.VodafoneCash) }
+            .Where(method => !string.IsNullOrWhiteSpace(method.Item2.Account))
+            .Select(method => new PaymentAccountModel { Method = method.Item1, Account = method.Item2.Account.Trim(), Name = method.Item2.Name.Trim() })
+            .ToList();
+
+    public async Task EnsureCanPayAsync(int doctorId, PaymentRequestModel request)
     {
         var plan = (int)request.Plan!.Value;
-        if (request.Plan == SubscriptionPlan.Trial || !Enum.IsDefined(request.BillingCycle!.Value)
-            || !await _planRepo.AnyAsync(p => p.Id == plan && p.IsActive))
+        var info = await _planRepo.FirstOrDefaultAsync(p => p.Id == plan && p.IsActive);
+        if (request.Plan == SubscriptionPlan.Trial || !Enum.IsDefined(request.BillingCycle!.Value) || info == null)
             throw new BusinessValidationException("Choose a paid plan and a billing cycle.", "PLAN.INVALID_CHOICE");
+        if (request.BillingCycle == BillingCycle.Annual && info.PriceAnnual == null)
+            throw new BusinessValidationException("This plan has no yearly price yet.", "PLAN.NO_ANNUAL_PRICE");
+        if (GetPaymentAccounts().All(account => account.Method != request.PaymentMethod))
+            throw new BusinessValidationException("This payment method isn't set up.", "PLAN.METHOD_NOT_AVAILABLE");
 
-        var subscription = await GetLatestAsync(doctorId)
-            ?? throw new NotFoundException($"No subscription found for doctor {doctorId}.");
-
-        subscription.ReceiptImageUrl = receiptPath;
-        subscription.RequestedPlan = plan;
-        subscription.RequestedBillingCycle = (int)request.BillingCycle.Value;
-        subscription.PaymentMethod = request.PaymentMethod;
-        subscription.Status = (int)SubscriptionStatus.PendingReview;
-
-        _repository.Update(subscription);
-        await _repository.SaveChangesAsync();
+        // A second receipt would replace the first one before anyone saw it
+        if ((await GetLatestAsync(doctorId))?.Status == (int)SubscriptionStatus.PendingReview)
+            throw new ConflictException("A receipt is already under review.", "PLAN.ALREADY_PENDING");
     }
+
+    public Task SubmitPaymentAsync(int doctorId, PaymentRequestModel request, string receiptPath) =>
+        _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await EnsureCanPayAsync(doctorId, request);
+
+            var subscription = await GetLatestAsync(doctorId)
+                ?? throw new NotFoundException($"No subscription found for doctor {doctorId}.");
+
+            subscription.ReceiptImageUrl = receiptPath;
+            subscription.RequestedPlan = (int)request.Plan!.Value;
+            subscription.RequestedBillingCycle = (int)request.BillingCycle!.Value;
+            subscription.PaymentMethod = request.PaymentMethod;
+            subscription.ReceiptRejectedAt = null;
+            subscription.Status = (int)SubscriptionStatus.PendingReview;
+
+            _repository.Update(subscription);
+            return await _repository.SaveChangesAsync();
+        }, $"subscription:{doctorId}");
 
     public async Task EnsureActiveAsync(int doctorId)
     {

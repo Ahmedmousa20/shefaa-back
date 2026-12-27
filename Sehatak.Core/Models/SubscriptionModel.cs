@@ -13,6 +13,7 @@ public class SubscriptionModel
     public string? PaymentMethod { get; set; }
     public SubscriptionPlan? RequestedPlan { get; set; }
     public BillingCycle? RequestedBillingCycle { get; set; }
+    public DateTime? ReceiptRejectedAt { get; set; }
     public DateTime? ActivatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
     public DateTime CreationDate { get; set; }

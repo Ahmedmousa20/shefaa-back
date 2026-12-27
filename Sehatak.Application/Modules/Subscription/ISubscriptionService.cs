@@ -10,6 +10,12 @@ public interface ISubscriptionService : IGenericService<Core.Entities.Subscripti
     Task<SubscriptionModel?> GetCurrentSubscriptionAsync(int doctorId);
     Task<IEnumerable<SubscriptionPlanModel>> GetPlansAsync();
 
+    /// <summary>The accounts that are set up to receive transfers.</summary>
+    IReadOnlyList<PaymentAccountModel> GetPaymentAccounts();
+
+    /// <summary>Throws when a receipt for this request can't be accepted.</summary>
+    Task EnsureCanPayAsync(int doctorId, PaymentRequestModel request);
+
     /// <summary>Records what a receipt pays for and leaves it for the admin's review.</summary>
     Task SubmitPaymentAsync(int doctorId, PaymentRequestModel request, string receiptPath);
 
