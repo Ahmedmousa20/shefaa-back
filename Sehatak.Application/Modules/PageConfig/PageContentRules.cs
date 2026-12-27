@@ -36,7 +36,7 @@ public static partial class PageContentRules
 
     private static List<PageContentSectionModel> CleanSections(List<PageContentSectionModel>? sections)
     {
-        var keys = sections?.Select(s => s.SectionKey).ToHashSet() ?? [];
+        var keys = sections?.Select(s => s?.SectionKey ?? string.Empty).ToHashSet() ?? [];
         if (sections?.Count != PageSectionKeys.All.Length || !keys.SetEquals(PageSectionKeys.All))
             throw new BusinessValidationException("Send every section of the page once.", "PROFILE_PAGE.INVALID_SECTIONS");
         if (sections.Any(s => !s.IsEnabled && PageSectionKeys.IsRequired(s.SectionKey)))
@@ -55,6 +55,8 @@ public static partial class PageContentRules
     private static List<PortfolioEntryModel> CleanPortfolio(List<PortfolioEntryModel>? items, int doctorId)
     {
         items ??= [];
+        if (items.Any(i => i is null))
+            throw new BusinessValidationException("Fill in the entry.", "PROFILE_PAGE.ITEM_INCOMPLETE");
         if (items.GroupBy(i => i.ItemType).Any(group => group.Count() > MaxItemsPerType))
             throw new BusinessValidationException($"Up to {MaxItemsPerType} of each kind.", "PROFILE_PAGE.TOO_MANY_ITEMS");
 

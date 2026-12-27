@@ -57,6 +57,9 @@ public class BranchService : GenericService<Core.Entities.Branch, BranchModel, I
         if (model.ConsultationDuration is < 5 or > 240 || model.FollowupDuration is < 5 or > 240)
             throw new BusinessValidationException("A visit takes 5 to 240 minutes.", "BRANCH.INVALID_DURATION");
 
+        if (model.WorkingDays?.Any(day => day is null) == true)
+            throw new BusinessValidationException("A working day is missing.", "BRANCH.INVALID_HOURS");
+
         foreach (var day in model.WorkingDays ?? [])
         {
             var inRange = day.FromTime >= TimeSpan.Zero && day.FromTime < TimeSpan.FromDays(1)
@@ -70,7 +73,7 @@ public class BranchService : GenericService<Core.Entities.Branch, BranchModel, I
         if (model.WorkingDays?.DistinctBy(d => d.DayOfWeek).Count() != model.WorkingDays?.Count)
             throw new BusinessValidationException("A day can be listed only once.", "BRANCH.INVALID_HOURS");
         if (model.FkCityId is { } cityId && !await _cityRepo.AnyAsync(c => c.Id == cityId))
-            throw new NotFoundException("City", cityId);
+            throw new BusinessValidationException("Choose a city from the list.", "BRANCH.INVALID_CITY");
     }
 
     public async Task<IEnumerable<BranchModel>> GetByDoctorIdAsync(int doctorId)
