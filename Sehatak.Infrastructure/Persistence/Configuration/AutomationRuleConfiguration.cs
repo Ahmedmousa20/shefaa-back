@@ -8,12 +8,13 @@ public class AutomationRuleConfiguration : IEntityTypeConfiguration<AutomationRu
 {
     public void Configure(EntityTypeBuilder<AutomationRule> builder)
     {
-        builder.HasOne(r => r.Template).WithMany().HasForeignKey(r => r.FkTemplateId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(r => r.LiveTemplate).WithMany().HasForeignKey(r => r.FkLiveTemplateId).OnDelete(DeleteBehavior.Restrict);
+        // Checked at the end of a delete, so removing a clinic removes its rules and its texts together
+        builder.HasOne(r => r.Template).WithMany().HasForeignKey(r => r.FkTemplateId).OnDelete(DeleteBehavior.NoAction);
+        builder.HasOne(r => r.LiveTemplate).WithMany().HasForeignKey(r => r.FkLiveTemplateId).OnDelete(DeleteBehavior.NoAction);
     }
 }
 
 public class WhatsAppTemplateConfiguration : IEntityTypeConfiguration<WhatsAppTemplate>
 {
-    public void Configure(EntityTypeBuilder<WhatsAppTemplate> builder) => builder.HasIndex(t => t.Name).IsUnique();
+    public void Configure(EntityTypeBuilder<WhatsAppTemplate> builder) => builder.HasIndex(t => new { t.FkDoctorId, t.Name }).IsUnique();
 }

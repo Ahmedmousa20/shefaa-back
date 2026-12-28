@@ -5,12 +5,15 @@ using Sehatak.Core.Entities.Base;
 namespace Sehatak.Core.Entities;
 
 /// <summary>
-/// A text that Meta has to approve before it can be sent. Meta refuses two templates with the same wording,
-/// so clinics that use the same text share one row.
+/// A text that Meta has to approve before the clinic can send it. Each clinic has its own approvals, on its own
+/// account. Meta refuses two templates with the same wording there, so rules that use the same text share one row.
 /// </summary>
 [Table("whatsapp_templates")]
 public class WhatsAppTemplate : EntityBase
 {
+    [Column("fk_doctor_id")]
+    public int FkDoctorId { get; set; }
+
     /// <summary>Made from the wording, so the same text always has the same name.</summary>
     [MaxLength(100)]
     [Column("name")]
@@ -36,4 +39,8 @@ public class WhatsAppTemplate : EntityBase
 
     [Column("creation_date")]
     public DateTime CreationDate { get; set; } = DateTime.UtcNow;
+
+    // Navigation
+    [ForeignKey("FkDoctorId")]
+    public Doctor? Doctor { get; set; }
 }

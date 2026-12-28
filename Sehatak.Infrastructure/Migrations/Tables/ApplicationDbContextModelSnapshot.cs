@@ -1506,6 +1506,94 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("visit_attachments");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppAccount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AccessToken")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access_token");
+
+                    b.Property<string>("BusinessAccountId")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("business_account_id");
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("connected_at");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<string>("DisplayNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("display_number");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<string>("PhoneNumberId")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("phone_number_id");
+
+                    b.Property<int?>("Problem")
+                        .HasColumnType("integer")
+                        .HasColumnName("problem");
+
+                    b.Property<DateTime?>("TokenExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("token_expires_at");
+
+                    b.Property<string>("VerifiedName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("verified_name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_whatsapp_accounts_fk_doctor_id");
+
+                    b.HasIndex("PhoneNumberId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_whatsapp_accounts_phone_number_id");
+
+                    b.ToTable("whatsapp_accounts");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppMessage", b =>
                 {
                     b.Property<int>("Id")
@@ -1518,6 +1606,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Property<DateTime?>("AppointmentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("appointment_at");
+
+                    b.Property<DateTime?>("ClearedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cleared_at");
 
                     b.Property<string>("Content")
                         .HasColumnType("text")
@@ -1578,6 +1670,9 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.HasIndex("FkPatientId")
                         .HasDatabaseName("ix_whatsapp_messages_fk_patient_id");
 
+                    b.HasIndex("ProviderMessageId")
+                        .HasDatabaseName("ix_whatsapp_messages_provider_message_id");
+
                     b.HasIndex("FkAppointmentId", "FkAutomationRuleId", "AppointmentAt")
                         .IsUnique()
                         .HasDatabaseName("ix_whatsapp_messages_fk_appointment_id_fk_automation_rule_id_a~");
@@ -1608,6 +1703,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("text")
                         .HasColumnName("examples");
 
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
                     b.Property<DateTime?>("LastCheckedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_checked_at");
@@ -1629,9 +1728,9 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("FkDoctorId", "Name")
                         .IsUnique()
-                        .HasDatabaseName("ix_whatsapp_templates_name");
+                        .HasDatabaseName("ix_whatsapp_templates_fk_doctor_id_name");
 
                     b.ToTable("whatsapp_templates");
                 });
@@ -1728,13 +1827,13 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.HasOne("Sehatak.Core.Entities.WhatsAppTemplate", "LiveTemplate")
                         .WithMany()
                         .HasForeignKey("FkLiveTemplateId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("fk_automation_rules_whatsapp_templates_fk_live_template_id");
 
                     b.HasOne("Sehatak.Core.Entities.WhatsAppTemplate", "Template")
                         .WithMany()
                         .HasForeignKey("FkTemplateId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_automation_rules_whatsapp_templates_fk_template_id");
 
@@ -2010,6 +2109,18 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Visit");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppAccount", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_whatsapp_accounts_doctors_fk_doctor_id");
+
+                    b.Navigation("Doctor");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppMessage", b =>
                 {
                     b.HasOne("Sehatak.Core.Entities.Appointment", "Appointment")
@@ -2043,6 +2154,18 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Doctor");
 
                     b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppTemplate", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_whatsapp_templates_doctors_fk_doctor_id");
+
+                    b.Navigation("Doctor");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.WorkingDay", b =>

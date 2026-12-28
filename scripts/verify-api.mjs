@@ -192,6 +192,11 @@ check('a branch refuses an empty working day', (await call('PUT', 'branches', { 
 check('text with a NUL character is refused, not a server error', (await call('PUT', 'branches', { token: A, body: { ...main, name: 'a\u0000b' } })).status === 400);
 check('a huge page number is not a server error', (await call('POST', 'patients/GetWithPaging?pageNumber=2147483647&pageSize=2147483647', { token: A, body: {} })).status === 200);
 check('WhatsApp says it is not connected', (u => u.data?.isConnected === false && u.data.sent === 0)(await call('GET', 'whatsapp-messages/usage', { token: A })));
+check('no number can be linked while the Meta app is not set up', (r => r.status === 200 && r.data.isAvailable === false && !r.data.displayNumber)(await call('GET', 'whatsapp-account', { token: A }))
+  && (r => r.status === 400 && r.key === 'WHATSAPP.NOT_AVAILABLE')(await call('POST', 'whatsapp-account', { token: A, body: { code: 'x', businessAccountId: '100001', phoneNumberId: '100001' } })));
+check('the empty message log opens and clears', (await call('GET', 'whatsapp-messages/counts', { token: A })).data?.length === 0
+  && (await call('POST', 'whatsapp-messages/GetWithPaging?status=read', { token: A, body: { pageNumber: 1, pageSize: 10 } })).data?.list.length === 0 && (await call('DELETE', 'whatsapp-messages', { token: A })).status === 200);
+check('an unsigned message report is refused', (await call('POST', 'webhooks/whatsapp', { body: {} })).status === 403);
 
 // ── Patient file, visits and prescriptions ──
 const patientFile = (await find(A, '01155550000')).list[0];
@@ -397,7 +402,7 @@ for (const path of ['appointments', 'appointments/queue/today', 'patients', 'bra
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
 for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'subscriptions/current',
-  'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'dashboard/overview', 'branches/1'])
+  'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'whatsapp-messages/counts', 'whatsapp-account', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
 check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);

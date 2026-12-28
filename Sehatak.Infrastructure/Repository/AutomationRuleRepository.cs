@@ -19,8 +19,8 @@ public class AutomationRuleRepository(ApplicationDbContext context)
             .GroupBy(m => m.FkAutomationRuleId!.Value)
             .ToDictionaryAsync(g => g.Key, g => g.Count());
 
-    public Task<List<AutomationRule>> GetSendableAsync() =>
-        FindByCondition(r => r.ActiveSince != null && r.LiveTemplate!.Status == (int)WhatsAppTemplateStatus.Approved)
+    public Task<List<AutomationRule>> GetSendableAsync(List<int> doctorIds) =>
+        FindByCondition(r => doctorIds.Contains(r.FkDoctorId) && r.ActiveSince != null && r.LiveTemplate!.Status == (int)WhatsAppTemplateStatus.Approved)
             .Include(r => r.LiveTemplate)
             .OrderBy(r => r.Id)
             .ToListAsync();
@@ -31,13 +31,14 @@ public class AutomationRuleRepository(ApplicationDbContext context)
             .Select(d => d.Id)
             .ToListAsync();
 
-    public Task<WhatsAppTemplate?> GetTemplateAsync(string name) =>
-        _context.WhatsAppTemplates.FirstOrDefaultAsync(t => t.Name == name);
+    public Task<WhatsAppTemplate?> GetTemplateAsync(int doctorId, string name) =>
+        _context.WhatsAppTemplates.FirstOrDefaultAsync(t => t.FkDoctorId == doctorId && t.Name == name);
 
     public void AddTemplate(WhatsAppTemplate template) => _context.WhatsAppTemplates.Add(template);
 
-    public Task<List<WhatsAppTemplate>> GetTemplatesToCheckAsync(DateTime checkedBefore, int count) =>
+    public Task<List<WhatsAppTemplate>> GetTemplatesToCheckAsync(List<int> doctorIds, DateTime checkedBefore, int count) =>
         _context.WhatsAppTemplates
+            .Where(t => doctorIds.Contains(t.FkDoctorId))
             .Where(t => t.Status == (int)WhatsAppTemplateStatus.NotSubmitted
                 || (t.Status == (int)WhatsAppTemplateStatus.Pending && (t.LastCheckedAt == null || t.LastCheckedAt < checkedBefore)))
             .Where(t => _context.AutomationRules.Any(r => r.FkTemplateId == t.Id || r.FkLiveTemplateId == t.Id))
@@ -56,4 +57,17 @@ public class AutomationRuleRepository(ApplicationDbContext context)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(t => t.Status, (int)WhatsAppTemplateStatus.Pending)
                 .SetProperty(t => t.LastCheckedAt, (DateTime?)null));
+
+    public async Task ResetTemplatesAsync(int doctorId)
+    {
+        await _context.AutomationRules
+            .Where(r => r.FkDoctorId == doctorId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.FkLiveTemplateId, (int?)null).SetProperty(r => r.LiveBody, (string?)null));
+        await _context.WhatsAppTemplates
+            .Where(t => t.FkDoctorId == doctorId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, (int)WhatsAppTemplateStatus.NotSubmitted)
+                .SetProperty(t => t.RejectionReason, (string?)null)
+                .SetProperty(t => t.LastCheckedAt, (DateTime?)null));
+    }
 }

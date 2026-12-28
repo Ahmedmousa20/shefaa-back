@@ -16,7 +16,7 @@ public class PublicPageService : IPublicPageService
     private readonly IGenericRepository<Core.Entities.Branch> _branchRepository;
     private readonly IAppointmentService _appointmentService;
     private readonly IDoctorSettingService _settingService;
-    private readonly IWhatsAppSender _whatsAppSender;
+    private readonly IWhatsAppAccountService _whatsAppAccounts;
     private readonly IMapper _mapper;
 
     public PublicPageService(
@@ -24,14 +24,14 @@ public class PublicPageService : IPublicPageService
         IGenericRepository<Core.Entities.Branch> branchRepository,
         IAppointmentService appointmentService,
         IDoctorSettingService settingService,
-        IWhatsAppSender whatsAppSender,
+        IWhatsAppAccountService whatsAppAccounts,
         IMapper mapper)
     {
         _doctorRepository = doctorRepository;
         _branchRepository = branchRepository;
         _appointmentService = appointmentService;
         _settingService = settingService;
-        _whatsAppSender = whatsAppSender;
+        _whatsAppAccounts = whatsAppAccounts;
         _mapper = mapper;
     }
 
@@ -46,7 +46,7 @@ public class PublicPageService : IPublicPageService
         page.BookingWindowDays = settings.BookingWindowDays;
         page.AcceptCash = settings.AcceptCash;
         page.AcceptElectronic = settings.AcceptElectronic;
-        page.IsWhatsAppConnected = _whatsAppSender.IsConnected;
+        page.IsWhatsAppConnected = await _whatsAppAccounts.IsConnectedAsync(doctor.Id);
         return page;
     }
 

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Sehatak.Application.Modules.WhatsApp;
 
-/// <summary>Looks for due messages every minute. It runs only when WhatsApp is connected.</summary>
+/// <summary>Looks for due messages every minute. It runs only when the platform's app at Meta is set up.</summary>
 public class WhatsAppBackgroundService(IServiceScopeFactory scopes, ILogger<WhatsAppBackgroundService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
