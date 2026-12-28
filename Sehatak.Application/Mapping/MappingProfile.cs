@@ -78,11 +78,15 @@ public class MappingProfile : Profile
         CreateMap<AppointmentModel, Appointment>()
             .ForMember(d => d.Patient, opt => opt.Ignore())
             .ForMember(d => d.Branch, opt => opt.Ignore())
-            .ForMember(d => d.Doctor, opt => opt.Ignore());
+            .ForMember(d => d.Doctor, opt => opt.Ignore())
+            .ForMember(d => d.FkSourceAppointmentId, opt => opt.Ignore())
+            .ForMember(d => d.SourceAppointment, opt => opt.Ignore())
+            .ForMember(d => d.FollowUps, opt => opt.Ignore());
 
         // ── Visit ──
         CreateMap<Visit, VisitModel>()
             .ForMember(d => d.Prescription, opt => opt.MapFrom(s => s.Prescriptions.OrderByDescending(p => p.Id).FirstOrDefault()))
+            .ForMember(d => d.FollowUp, opt => opt.MapFrom(s => s.Appointment != null ? s.Appointment.FollowUps.FirstOrDefault() : null))
             .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : null))
             .ForMember(d => d.PatientCode, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.PatientCode : null))
             .ForMember(d => d.DoctorName, opt => opt.MapFrom(s => s.Doctor != null ? s.Doctor.DisplayName : null))

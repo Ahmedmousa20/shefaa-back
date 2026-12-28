@@ -74,6 +74,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("fk_patient_id");
 
+                    b.Property<int?>("FkSourceAppointmentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_source_appointment_id");
+
                     b.Property<bool>("IsUrgent")
                         .HasColumnType("boolean")
                         .HasColumnName("is_urgent");
@@ -122,6 +126,9 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     b.HasIndex("FkPatientId")
                         .HasDatabaseName("ix_appointments_fk_patient_id");
+
+                    b.HasIndex("FkSourceAppointmentId")
+                        .HasDatabaseName("ix_appointments_fk_source_appointment_id");
 
                     b.HasIndex("FkBranchId", "AppointmentDate")
                         .HasDatabaseName("ix_appointments_fk_branch_id_appointment_date");
@@ -279,6 +286,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Property<int>("Trigger")
                         .HasColumnType("integer")
                         .HasColumnName("trigger");
+
+                    b.Property<int>("VisitType")
+                        .HasColumnType("integer")
+                        .HasColumnName("visit_type");
 
                     b.HasKey("Id");
 
@@ -1796,11 +1807,19 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .IsRequired()
                         .HasConstraintName("fk_appointments_patients_fk_patient_id");
 
+                    b.HasOne("Sehatak.Core.Entities.Appointment", "SourceAppointment")
+                        .WithMany("FollowUps")
+                        .HasForeignKey("FkSourceAppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_appointments_appointments_fk_source_appointment_id");
+
                     b.Navigation("Branch");
 
                     b.Navigation("Doctor");
 
                     b.Navigation("Patient");
+
+                    b.Navigation("SourceAppointment");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.Assistant", b =>
@@ -2178,6 +2197,11 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasConstraintName("fk_working_days_branches_fk_branch_id");
 
                     b.Navigation("Branch");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.Appointment", b =>
+                {
+                    b.Navigation("FollowUps");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.Branch", b =>

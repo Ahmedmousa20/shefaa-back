@@ -13,6 +13,12 @@ public class VisitModel
     /// <summary>Null when the doctor prescribed nothing.</summary>
     public PrescriptionModel? Prescription { get; set; }
 
+    /// <summary>
+    /// The follow-up of this visit, booked as an appointment. When saving, only its branch, day and time
+    /// are read, and null cancels it.
+    /// </summary>
+    public AppointmentModel? FollowUp { get; set; }
+
     // Computed, only when one visit is read
     public string? PatientName { get; set; }
     public string? PatientCode { get; set; }

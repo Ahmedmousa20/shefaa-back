@@ -15,6 +15,10 @@ public class AutomationRule : TransactionEntityBase
     [Column("name")]
     public string Name { get; set; } = null!;
 
+    /// <summary>The rule works only for bookings of this type.</summary>
+    [Column("visit_type")]
+    public int VisitType { get; set; } // 0=Consultation, 1=FollowUp
+
     [Column("trigger")]
     public int Trigger { get; set; } // 0=BookingReceived, 1=BookingConfirmed, 2=BeforeAppointment, 3=AfterVisit
 

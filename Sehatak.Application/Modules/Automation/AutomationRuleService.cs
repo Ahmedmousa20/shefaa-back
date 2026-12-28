@@ -12,8 +12,6 @@ public class AutomationRuleService(
     IGenericRepository<DoctorSetting> settings,
     IUnitOfWork unitOfWork) : IAutomationRuleService
 {
-    // Set once, so a clinic that deletes a starting rule doesn't get it back
-    private const string DefaultsAdded = "automation_defaults_added";
     private const int MaxRules = 20;
     private const int MinMinutesBefore = 15;
     public const int MaxDaysBefore = 30;
@@ -23,7 +21,7 @@ public class AutomationRuleService(
 
     public async Task<List<AutomationRuleModel>> GetAsync(int doctorId)
     {
-        await AddDefaultsAsync(doctorId);
+        foreach (var set in AutomationDefaults.Sets) await AddDefaultsAsync(doctorId, set);
         var counts = await repository.GetSentCountsAsync(doctorId);
         return (await repository.GetByDoctorAsync(doctorId)).Select(r => ToModel(r, counts.GetValueOrDefault(r.Id))).ToList();
     }
@@ -47,8 +45,8 @@ public class AutomationRuleService(
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             var rule = await GetEntityAsync(doctorId, model.Id);
-            // Bookings from before a new event was chosen get no message, as with a new rule
-            if (rule.ActiveSince != null && rule.Trigger != (int)model.Trigger) rule.ActiveSince = DateTime.UtcNow;
+            // Bookings from before a new event or type was chosen get no message, as with a new rule
+            if (rule.ActiveSince != null && (rule.Trigger != (int)model.Trigger || rule.VisitType != (int)model.VisitType)) rule.ActiveSince = DateTime.UtcNow;
             SetActive(rule, model.IsActive);
             await FillAsync(rule, model);
             return await repository.SaveChangesAsync();
@@ -71,35 +69,38 @@ public class AutomationRuleService(
 
     public async Task AddMissingDefaultsAsync()
     {
-        foreach (var doctorId in await repository.GetDoctorsWithoutSettingAsync(DefaultsAdded))
-            await AddDefaultsAsync(doctorId);
+        foreach (var set in AutomationDefaults.Sets)
+            foreach (var doctorId in await repository.GetDoctorsWithoutSettingAsync(set.SettingKey))
+                await AddDefaultsAsync(doctorId, set);
     }
 
-    private async Task AddDefaultsAsync(int doctorId)
+    private async Task AddDefaultsAsync(int doctorId, AutomationDefaults.Set set)
     {
-        if (await HasDefaultsAsync(doctorId)) return;
+        if (await HasDefaultsAsync(doctorId, set)) return;
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            if (await HasDefaultsAsync(doctorId)) return 0;
+            if (await HasDefaultsAsync(doctorId, set)) return 0;
 
-            foreach (var item in AutomationDefaults.Rules)
+            foreach (var item in set.Rules)
             {
                 // On from the start, so the first booking of a new clinic isn't missed
                 var rule = new AutomationRule { FkDoctorId = doctorId, ActiveSince = DateTime.UnixEpoch };
                 await FillAsync(rule, new AutomationRuleModel
                 {
-                    Name = item.Name, Trigger = item.Trigger, Body = item.Body, OffsetValue = item.OffsetValue, OffsetUnit = item.OffsetUnit
+                    Name = item.Name, VisitType = set.VisitType, Trigger = item.Trigger, Body = item.Body,
+                    OffsetValue = item.OffsetValue, OffsetUnit = item.OffsetUnit
                 });
                 await repository.AddAsync(rule);
                 await repository.SaveChangesAsync();
             }
-            await settings.AddAsync(new DoctorSetting { FkDoctorId = doctorId, SettingKey = DefaultsAdded, SettingValue = bool.TrueString });
+            await settings.AddAsync(new DoctorSetting { FkDoctorId = doctorId, SettingKey = set.SettingKey, SettingValue = bool.TrueString });
             return await settings.SaveChangesAsync();
         }, Lock);
     }
 
-    private Task<bool> HasDefaultsAsync(int doctorId) => settings.AnyAsync(s => s.FkDoctorId == doctorId && s.SettingKey == DefaultsAdded);
+    private Task<bool> HasDefaultsAsync(int doctorId, AutomationDefaults.Set set) =>
+        settings.AnyAsync(s => s.FkDoctorId == doctorId && s.SettingKey == set.SettingKey);
 
     private async Task<AutomationRule> GetEntityAsync(int doctorId, int id)
     {
@@ -121,6 +122,7 @@ public class AutomationRuleService(
         if (rule.Name.Length == 0)
             throw new BusinessValidationException("Write a name for the rule.", "AUTOMATION.NAME_REQUIRED");
 
+        rule.VisitType = (int)model.VisitType;
         rule.Trigger = (int)model.Trigger;
         rule.OffsetValue = null;
         rule.OffsetUnit = null;
@@ -164,6 +166,7 @@ public class AutomationRuleService(
     {
         Id = rule.Id,
         Name = rule.Name,
+        VisitType = (VisitType)rule.VisitType,
         Trigger = (AutomationTrigger)rule.Trigger,
         OffsetValue = rule.OffsetValue,
         OffsetUnit = (AutomationOffsetUnit?)rule.OffsetUnit,

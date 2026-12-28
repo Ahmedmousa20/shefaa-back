@@ -10,6 +10,10 @@ public class AutomationRuleModel
     [Required, MaxLength(100)]
     public string Name { get; set; } = null!;
 
+    /// <summary>The rule works only for bookings of this type.</summary>
+    [EnumDataType(typeof(VisitType))]
+    public VisitType VisitType { get; set; }
+
     [EnumDataType(typeof(AutomationTrigger))]
     public AutomationTrigger Trigger { get; set; }
 

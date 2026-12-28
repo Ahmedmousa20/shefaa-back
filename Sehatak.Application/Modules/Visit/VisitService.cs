@@ -1,5 +1,6 @@
 using AutoMapper;
 using Sehatak.Application.Generic;
+using Sehatak.Application.Modules.Appointment;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
@@ -15,16 +16,19 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
     private const int MaxTextLength = 5000;
 
     private readonly IAppointmentRepository _appointmentRepo;
+    private readonly IAppointmentService _appointmentService;
     private readonly IUnitOfWork _unitOfWork;
 
     public VisitService(
         IVisitRepository repository,
         IAppointmentRepository appointmentRepo,
+        IAppointmentService appointmentService,
         IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
     {
         _appointmentRepo = appointmentRepo;
+        _appointmentService = appointmentService;
         _unitOfWork = unitOfWork;
     }
 
@@ -57,8 +61,8 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
         if ((AppointmentStatus)appointment.Status is not (AppointmentStatus.WithDoctor or AppointmentStatus.Completed))
             throw new BusinessValidationException("The examination hasn't started yet.", "VISIT.NOT_STARTED");
 
-        // The lock keeps two saves of the same appointment from adding two visits
-        var visit = await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        // The lock keeps two saves of the same appointment from adding two visits or two follow-ups
+        return await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             var stored = await _repository.GetByAppointmentAsync(appointmentId);
             if (stored == null)
@@ -77,10 +81,12 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             stored.Notes = notes;
             SetPrescription(stored, content, branding);
             await _repository.SaveChangesAsync();
-            return stored;
-        }, $"visit:{appointmentId}");
 
-        return _mapper.Map<VisitModel>(visit);
+            var followUp = await _appointmentService.SaveFollowUpAsync(appointment, model.FollowUp);
+            var saved = _mapper.Map<VisitModel>(stored);
+            saved.FollowUp = followUp;
+            return saved;
+        }, $"visit:{appointmentId}");
     }
 
     // One prescription for each visit; clearing its text removes it
