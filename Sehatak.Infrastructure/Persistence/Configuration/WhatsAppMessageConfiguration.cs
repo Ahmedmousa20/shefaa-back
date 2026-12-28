@@ -8,12 +8,18 @@ public class WhatsAppMessageConfiguration : IEntityTypeConfiguration<WhatsAppMes
 {
     public void Configure(EntityTypeBuilder<WhatsAppMessage> builder)
     {
-        // One message of each kind for each time of a booking
-        builder.HasIndex(m => new { m.FkAppointmentId, m.MessageType, m.AppointmentAt }).IsUnique();
+        // One message of each rule for each time of a booking
+        builder.HasIndex(m => new { m.FkAppointmentId, m.FkAutomationRuleId, m.AppointmentAt }).IsUnique();
 
         builder.HasOne(m => m.Appointment)
             .WithMany()
             .HasForeignKey(m => m.FkAppointmentId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        // The log stays when the clinic deletes a rule
+        builder.HasOne(m => m.AutomationRule)
+            .WithMany()
+            .HasForeignKey(m => m.FkAutomationRuleId)
             .OnDelete(DeleteBehavior.SetNull);
     }
 }

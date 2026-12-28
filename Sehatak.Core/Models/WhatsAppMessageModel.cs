@@ -15,4 +15,5 @@ public class WhatsAppMessageModel
 
     // Computed
     public string? PatientName { get; set; }
+    public string? AutomationRuleName { get; set; }
 }

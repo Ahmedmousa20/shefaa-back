@@ -8,4 +8,8 @@ public class NotConnectedWhatsAppSender : IWhatsAppSender
     public Task<WhatsAppSendResult> SendTemplateAsync(
         string mobile, string template, IReadOnlyList<string> values, CancellationToken cancellationToken = default) =>
         Task.FromResult(new WhatsAppSendResult(WhatsAppSendOutcome.TryLater, Error: "Not connected"));
+
+    public Task<WhatsAppTemplateResult> SubmitTemplateAsync(
+        string template, string body, IReadOnlyList<string> examples, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new WhatsAppTemplateResult(null, "Not connected"));
 }

@@ -125,7 +125,7 @@ public class DashboardRepository(ApplicationDbContext context) : IDashboardRepos
 
         return (
             await messages.CountAsync(m => m.SentAt >= DateTime.UtcNow.AddHours(-24)
-                && (m.MessageType == (int)WhatsAppMessageType.Reminder || m.MessageType == (int)WhatsAppMessageType.ReminderSoon)),
+                && m.MessageType == (int)WhatsAppMessageType.Reminder),
             await messages.CountAsync(m => m.SentAt >= thisMonth));
     }
 

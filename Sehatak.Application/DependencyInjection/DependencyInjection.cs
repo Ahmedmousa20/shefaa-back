@@ -22,6 +22,7 @@ using Sehatak.Application.Modules.Slug;
 using Sehatak.Application.Modules.Subscription;
 using Sehatak.Application.Modules.Unit;
 using Sehatak.Application.Modules.Visit;
+using Sehatak.Application.Modules.Automation;
 using Sehatak.Application.Modules.WhatsApp;
 using Sehatak.Infrastructure.Persistence;
 using Sehatak.Infrastructure.Repository;
@@ -46,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IVisitRepository, VisitRepository>();
         services.AddScoped<IWhatsAppMessageRepository, WhatsAppMessageRepository>();
+        services.AddScoped<IAutomationRuleRepository, AutomationRuleRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
@@ -65,6 +67,7 @@ public static class DependencyInjection
         services.AddScoped<IAssistantService, AssistantService>();
         services.AddScoped<ISubscriptionService, SubscriptionService>();
         services.AddScoped<IWhatsAppService, WhatsAppService>();
+        services.AddScoped<IAutomationRuleService, AutomationRuleService>();
         AddWhatsAppSender(services, configuration);
         services.AddScoped<IReferralService, ReferralService>();
         services.AddScoped<IPortfolioItemService, PortfolioItemService>();
