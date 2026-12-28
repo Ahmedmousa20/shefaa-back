@@ -11,15 +11,15 @@ public class WhatsAppMessageRepository(ApplicationDbContext context)
 {
     private readonly ApplicationDbContext _context = context;
 
-    public Task<List<Appointment>> GetCandidatesAsync(DateOnly today, DateTime changedSince)
+    public Task<List<Appointment>> GetCandidatesAsync(DateOnly today, DateOnly lastDay, DateTime changedSince, List<int> doctorIds)
     {
-        var tomorrow = today.AddDays(1);
         return _context.Appointments.AsNoTracking()
-            .Where(a => a.Patient!.WhatsappOptIn && a.Doctor!.IsActive)
+            .Where(a => doctorIds.Contains(a.FkDoctorId) && a.Patient!.WhatsappOptIn && a.Doctor!.IsActive)
             .Where(a => a.Status == (int)AppointmentStatus.Completed
                 ? a.LastUpdateDate >= changedSince
-                : a.Status == (int)AppointmentStatus.Confirmed && a.ReservesSlot && a.AppointmentDate >= today
-                    && (a.AppointmentDate <= tomorrow || (a.LastUpdateDate ?? a.CreationDate) >= changedSince))
+                : (a.Status == (int)AppointmentStatus.Pending || a.Status == (int)AppointmentStatus.Confirmed)
+                    && a.ReservesSlot && a.AppointmentDate >= today
+                    && (a.AppointmentDate <= lastDay || (a.LastUpdateDate ?? a.CreationDate) >= changedSince))
             .Include(a => a.Patient)
             .Include(a => a.Doctor)
             .Include(a => a.Branch)
@@ -33,6 +33,7 @@ public class WhatsAppMessageRepository(ApplicationDbContext context)
     public Task<List<WhatsAppMessage>> GetLatestAsync(int doctorId, int count) =>
         FindByCondition(m => m.FkDoctorId == doctorId)
             .Include(m => m.Patient)
+            .Include(m => m.AutomationRule)
             .OrderByDescending(m => m.Id)
             .Take(count)
             .ToListAsync();

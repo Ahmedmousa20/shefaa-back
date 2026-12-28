@@ -206,6 +206,94 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("assistants");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.AutomationRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ActiveSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("active_since");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int?>("FkLiveTemplateId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_live_template_id");
+
+                    b.Property<int>("FkTemplateId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_template_id");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<string>("LiveBody")
+                        .HasColumnType("text")
+                        .HasColumnName("live_body");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("OffsetUnit")
+                        .HasColumnType("integer")
+                        .HasColumnName("offset_unit");
+
+                    b.Property<int?>("OffsetValue")
+                        .HasColumnType("integer")
+                        .HasColumnName("offset_value");
+
+                    b.Property<int>("Trigger")
+                        .HasColumnType("integer")
+                        .HasColumnName("trigger");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_automation_rules_fk_doctor_id");
+
+                    b.HasIndex("FkLiveTemplateId")
+                        .HasDatabaseName("ix_automation_rules_fk_live_template_id");
+
+                    b.HasIndex("FkTemplateId")
+                        .HasDatabaseName("ix_automation_rules_fk_template_id");
+
+                    b.ToTable("automation_rules");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Branch", b =>
                 {
                     b.Property<int>("Id")
@@ -1448,6 +1536,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("fk_appointment_id");
 
+                    b.Property<int?>("FkAutomationRuleId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_automation_rule_id");
+
                     b.Property<int>("FkDoctorId")
                         .HasColumnType("integer")
                         .HasColumnName("fk_doctor_id");
@@ -1477,17 +1569,71 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FkAutomationRuleId")
+                        .HasDatabaseName("ix_whatsapp_messages_fk_automation_rule_id");
+
                     b.HasIndex("FkDoctorId")
                         .HasDatabaseName("ix_whatsapp_messages_fk_doctor_id");
 
                     b.HasIndex("FkPatientId")
                         .HasDatabaseName("ix_whatsapp_messages_fk_patient_id");
 
-                    b.HasIndex("FkAppointmentId", "MessageType", "AppointmentAt")
+                    b.HasIndex("FkAppointmentId", "FkAutomationRuleId", "AppointmentAt")
                         .IsUnique()
-                        .HasDatabaseName("ix_whatsapp_messages_fk_appointment_id_message_type_appointmen~");
+                        .HasDatabaseName("ix_whatsapp_messages_fk_appointment_id_fk_automation_rule_id_a~");
 
                     b.ToTable("whatsapp_messages");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppTemplate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<string>("Examples")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("examples");
+
+                    b.Property<DateTime?>("LastCheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_checked_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_whatsapp_templates_name");
+
+                    b.ToTable("whatsapp_templates");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.WorkingDay", b =>
@@ -1568,6 +1714,35 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasConstraintName("fk_assistants_doctors_fk_doctor_id");
 
                     b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.AutomationRule", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_automation_rules_doctors_fk_doctor_id");
+
+                    b.HasOne("Sehatak.Core.Entities.WhatsAppTemplate", "LiveTemplate")
+                        .WithMany()
+                        .HasForeignKey("FkLiveTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_automation_rules_whatsapp_templates_fk_live_template_id");
+
+                    b.HasOne("Sehatak.Core.Entities.WhatsAppTemplate", "Template")
+                        .WithMany()
+                        .HasForeignKey("FkTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_automation_rules_whatsapp_templates_fk_template_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("LiveTemplate");
+
+                    b.Navigation("Template");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.Branch", b =>
@@ -1843,6 +2018,12 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_whatsapp_messages_appointments_fk_appointment_id");
 
+                    b.HasOne("Sehatak.Core.Entities.AutomationRule", "AutomationRule")
+                        .WithMany()
+                        .HasForeignKey("FkAutomationRuleId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_whatsapp_messages_automation_rules_fk_automation_rule_id");
+
                     b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
                         .WithMany("WhatsAppMessages")
                         .HasForeignKey("FkDoctorId")
@@ -1856,6 +2037,8 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasConstraintName("fk_whatsapp_messages_patients_fk_patient_id");
 
                     b.Navigation("Appointment");
+
+                    b.Navigation("AutomationRule");
 
                     b.Navigation("Doctor");
 

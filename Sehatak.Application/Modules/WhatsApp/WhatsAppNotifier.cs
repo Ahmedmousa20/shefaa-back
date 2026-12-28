@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using Sehatak.Application.Constants;
+using Sehatak.Application.Modules.Automation;
 using Sehatak.Application.Modules.Subscription;
 using Sehatak.Core.Common;
 using Sehatak.Core.Entities;
@@ -10,6 +10,8 @@ namespace Sehatak.Application.Modules.WhatsApp;
 
 public class WhatsAppNotifier(
     IWhatsAppMessageRepository repository,
+    IAutomationRuleRepository ruleRepository,
+    IAutomationRuleService ruleService,
     ISubscriptionService subscriptionService,
     IWhatsAppSender sender,
     ILogger<WhatsAppNotifier> logger) : IWhatsAppNotifier
@@ -17,60 +19,96 @@ public class WhatsAppNotifier(
     // Older bookings and visits get no late message, for example on the day WhatsApp is connected
     private static readonly TimeSpan Recent = TimeSpan.FromHours(24);
 
+    // Meta takes minutes or hours to approve a text, and 100 new ones an hour at most
+    private static readonly TimeSpan TemplateCheckInterval = TimeSpan.FromMinutes(5);
+    private const int TemplatesPerRun = 5;
+
     public async Task SendDueAsync(CancellationToken cancellationToken)
     {
         if (!sender.IsConnected) return;
 
+        await ruleService.AddMissingDefaultsAsync();
+        await SyncTemplatesAsync(cancellationToken);
+
+        var rules = (await ruleRepository.GetSendableAsync()).ToLookup(r => r.FkDoctorId);
+        if (rules.Count == 0) return;
+
         var now = DateTime.UtcNow;
-        var appointments = await repository.GetCandidatesAsync(ClinicClock.Today, now - Recent);
+        var longest = rules.SelectMany(r => r).Max(AutomationRuleService.TimeBefore);
+        var appointments = await repository.GetCandidatesAsync(
+            ClinicClock.Today, ClinicClock.Today.AddDays((int)longest.TotalDays + 1), now - Recent, rules.Select(r => r.Key).ToList());
         var earlier = (await repository.GetByAppointmentsAsync(appointments.Select(a => a.Id).ToList())).ToLookup(m => m.FkAppointmentId);
 
-        // A template that isn't approved stops its own kind only; the other kinds still go out
-        var stopped = new HashSet<WhatsAppMessageType>();
+        // A text that can't be sent stops its own messages only; the others still go out
+        var stopped = new HashSet<int>();
         foreach (var clinic in appointments.GroupBy(a => a.FkDoctorId))
         {
-            var due = clinic
-                .Select(a => (Appointment: a, Type: GetDueType(a, earlier[a.Id].ToList(), now)))
-                .Where(x => x.Type != null)
-                .ToList();
+            var due = clinic.SelectMany(a => GetDueRules(a, rules[clinic.Key], earlier[a.Id].ToList(), now).Select(rule => (Appointment: a, Rule: rule))).ToList();
             if (due.Count == 0) continue;
 
             var left = await GetMessagesLeftAsync(clinic.Key);
-            foreach (var (appointment, type) in due.Take(left))
+            foreach (var (appointment, rule) in due.Take(left))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!stopped.Contains(type!.Value) && !await SendAsync(appointment, type.Value)) stopped.Add(type.Value);
+                var template = rule.FkLiveTemplateId!.Value;
+                if (!stopped.Contains(template) && !await SendAsync(appointment, rule)) stopped.Add(template);
             }
+        }
+    }
+
+    private async Task SyncTemplatesAsync(CancellationToken cancellationToken)
+    {
+        foreach (var template in await ruleRepository.GetTemplatesToCheckAsync(DateTime.UtcNow - TemplateCheckInterval, TemplatesPerRun))
+        {
+            var examples = template.Examples.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var result = await sender.SubmitTemplateAsync(template.Name, template.Body, examples, cancellationToken);
+            if (result.Status is not { } status)
+            {
+                logger.LogError("Meta can't be asked about the texts now: {Error}", result.Reason);
+                return;
+            }
+
+            template.Status = (int)status;
+            template.RejectionReason = result.Reason;
+            template.LastCheckedAt = DateTime.UtcNow;
+            await ruleRepository.SaveChangesAsync();
+            if (status == WhatsAppTemplateStatus.Approved) await ruleRepository.UseApprovedTemplateAsync(template.Id);
         }
     }
 
     private static DateTime StartUtc(Core.Entities.Appointment appointment) =>
         ClinicClock.StartUtc(appointment.AppointmentDate).Add(appointment.TimeSlot.ToTimeSpan());
 
-    private static WhatsAppMessageType? GetDueType(Core.Entities.Appointment appointment, List<WhatsAppMessage> earlier, DateTime now)
+    private static List<AutomationRule> GetDueRules(
+        Core.Entities.Appointment appointment, IEnumerable<AutomationRule> rules, List<WhatsAppMessage> earlier, DateTime now)
     {
         var start = StartUtc(appointment);
+        var status = (AppointmentStatus)appointment.Status;
+        if (status != AppointmentStatus.Completed && start <= now) return [];
+
         // A booking that moved to another time gets its messages again
-        bool Handled(WhatsAppMessageType type) => earlier.Any(m => m.MessageType == (int)type && m.AppointmentAt == start);
-        // No reminder right after another message about the same booking
-        bool Quiet(double hours) => !earlier.Any(m => m.CreationDate > now.AddHours(-hours));
+        var aboutThisTime = earlier.Where(m => m.AppointmentAt == start).ToList();
+        var open = rules.Where(r => aboutThisTime.All(m => m.FkAutomationRuleId != r.Id)).ToList();
 
         var changedAt = appointment.LastUpdateDate ?? appointment.CreationDate;
-        if (appointment.Status == (int)AppointmentStatus.Completed)
-            return changedAt >= now - Recent && !Handled(WhatsAppMessageType.FollowUp) ? WhatsAppMessageType.FollowUp : null;
+        List<AutomationRule> Of(AutomationTrigger trigger) => changedAt < now - Recent
+            ? []
+            : open.Where(r => r.Trigger == (int)trigger && changedAt >= r.ActiveSince).ToList();
 
-        var untilStart = start - now;
-        if (untilStart <= TimeSpan.Zero) return null;
-        if (changedAt >= now - Recent && !Handled(WhatsAppMessageType.Confirmation) && !Handled(WhatsAppMessageType.Reminder)
-            && !Handled(WhatsAppMessageType.ReminderSoon))
-            return WhatsAppMessageType.Confirmation;
-        if (untilStart <= TimeSpan.FromHours(24) && untilStart >= TimeSpan.FromHours(12)
-            && !Handled(WhatsAppMessageType.Reminder) && Quiet(12))
-            return WhatsAppMessageType.Reminder;
-        if (untilStart <= TimeSpan.FromHours(2) && untilStart >= TimeSpan.FromMinutes(30)
-            && !Handled(WhatsAppMessageType.ReminderSoon) && Quiet(2))
-            return WhatsAppMessageType.ReminderSoon;
-        return null;
+        if (status == AppointmentStatus.Completed) return Of(AutomationTrigger.AfterVisit);
+        if (status == AppointmentStatus.Pending) return Of(AutomationTrigger.BookingReceived);
+
+        // After a reminder it is too late to confirm
+        var confirmations = aboutThisTime.Any(m => m.MessageType == (int)WhatsAppMessageType.Reminder) ? [] : Of(AutomationTrigger.BookingConfirmed);
+        if (confirmations.Count > 0) return confirmations;
+
+        return open.Where(rule =>
+        {
+            if (rule.Trigger != (int)AutomationTrigger.BeforeAppointment) return false;
+            // Not much later than its time, and not right after another message about the same booking
+            var before = AutomationRuleService.TimeBefore(rule);
+            return start - now <= before && start - now >= before / 2 && earlier.All(m => m.CreationDate <= now - before / 2);
+        }).Take(1).ToList();
     }
 
     private async Task<int> GetMessagesLeftAsync(int doctorId)
@@ -80,28 +118,31 @@ public class WhatsAppNotifier(
         return usage.WhatsAppMessages.Limit is { } limit ? Math.Max(limit - usage.WhatsAppMessages.Used, 0) : int.MaxValue;
     }
 
-    /// <returns>False when this kind of message can't be sent now, so the rest of it waits for the next run.</returns>
-    private async Task<bool> SendAsync(Core.Entities.Appointment appointment, WhatsAppMessageType type)
+    /// <returns>False when this text can't be sent now, so the rest of its messages wait for the next run.</returns>
+    private async Task<bool> SendAsync(Core.Entities.Appointment appointment, AutomationRule rule)
     {
-        var (template, text, values) = WhatsAppTemplates.Fill(type, appointment);
+        var (text, values) = AutomationText.Fill(rule.LiveBody!, appointment);
         var message = new WhatsAppMessage
         {
             FkDoctorId = appointment.FkDoctorId,
             FkPatientId = appointment.FkPatientId,
             FkAppointmentId = appointment.Id,
+            FkAutomationRuleId = rule.Id,
             AppointmentAt = StartUtc(appointment),
-            MessageType = (int)type,
+            MessageType = (int)TypeOf((AutomationTrigger)rule.Trigger),
             Content = text
         };
         // The row is written first, so a restart or a second server can't send the same message twice
         if (!await repository.TryClaimAsync(message)) return true;
 
         // Once it is on its way, stopping the server must not lose the answer
-        var result = await sender.SendTemplateAsync(appointment.Patient!.Mobile, template, values, CancellationToken.None);
-        if (result.Outcome == WhatsAppSendOutcome.TryLater)
+        var result = await sender.SendTemplateAsync(appointment.Patient!.Mobile, rule.LiveTemplate!.Name, values, CancellationToken.None);
+        if (result.Outcome is WhatsAppSendOutcome.TryLater or WhatsAppSendOutcome.TemplateUnavailable)
         {
             await repository.ReleaseAsync(message);
-            logger.LogError("WhatsApp can't send {Type} messages now: {Error}", type, result.Error);
+            if (result.Outcome == WhatsAppSendOutcome.TemplateUnavailable)
+                await ruleRepository.RecheckTemplateAsync(rule.FkLiveTemplateId!.Value);
+            logger.LogError("WhatsApp can't send the text {Template} now: {Error}", rule.LiveTemplate.Name, result.Error);
             return false;
         }
 
@@ -114,4 +155,12 @@ public class WhatsAppNotifier(
             logger.LogWarning("WhatsApp message {Id} was refused: {Error}", message.Id, result.Error);
         return true;
     }
+
+    private static WhatsAppMessageType TypeOf(AutomationTrigger trigger) => trigger switch
+    {
+        AutomationTrigger.BookingReceived => WhatsAppMessageType.Received,
+        AutomationTrigger.BookingConfirmed => WhatsAppMessageType.Confirmation,
+        AutomationTrigger.BeforeAppointment => WhatsAppMessageType.Reminder,
+        _ => WhatsAppMessageType.FollowUp
+    };
 }

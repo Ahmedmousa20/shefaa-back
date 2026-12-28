@@ -16,12 +16,15 @@ public class WhatsAppMessage : EntityBase
     [Column("fk_appointment_id")]
     public int? FkAppointmentId { get; set; }
 
+    [Column("fk_automation_rule_id")]
+    public int? FkAutomationRuleId { get; set; }
+
     /// <summary>The time of the booking that the message is about, in UTC.</summary>
     [Column("appointment_at")]
     public DateTime? AppointmentAt { get; set; }
 
     [Column("message_type")]
-    public int MessageType { get; set; } // 0=Confirmation, 1=Reminder, 2=FollowUp, 3=Custom, 4=ReminderSoon
+    public int MessageType { get; set; } // 0=Confirmation, 1=Reminder, 2=FollowUp, 3=Custom, 4=Received
 
     [Column("content")]
     public string? Content { get; set; }
@@ -53,4 +56,7 @@ public class WhatsAppMessage : EntityBase
 
     [ForeignKey("FkAppointmentId")]
     public Appointment? Appointment { get; set; }
+
+    [ForeignKey("FkAutomationRuleId")]
+    public AutomationRule? AutomationRule { get; set; }
 }
