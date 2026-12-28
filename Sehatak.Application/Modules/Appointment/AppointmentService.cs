@@ -336,6 +336,72 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         return ApiResponse<AppointmentModel>.Success(_mapper.Map<AppointmentModel>(appointment));
     }
 
+    public async Task<AppointmentModel?> SaveFollowUpAsync(Core.Entities.Appointment examined, AppointmentModel? model)
+    {
+        var stored = await _repository.GetFollowUpAsync(examined.Id);
+        var isOpen = stored == null || (AppointmentStatus)stored.Status is AppointmentStatus.Pending or AppointmentStatus.Confirmed;
+
+        if (model == null)
+        {
+            // One that the patient already came for stays as it is
+            if (!isOpen) return _mapper.Map<AppointmentModel>(stored);
+            if (stored != null) await TransitionStatusAsync(stored.Id, AppointmentStatus.Cancelled);
+            return null;
+        }
+
+        var branch = await GetBranchAsync(model.FkBranchId, examined.FkDoctorId);
+        var date = DateOnly.FromDateTime(model.AppointmentDate);
+        var slot = ToSlot(model.TimeSlot ?? throw new BusinessValidationException("Choose a time.", "BOOKING.TIME_REQUIRED"));
+
+        // Not checked again when only the notes changed, because its time may have passed since
+        if (stored == null || stored.FkBranchId != branch.Id || stored.AppointmentDate != date || stored.TimeSlot != slot)
+        {
+            if (!isOpen)
+                throw new BusinessValidationException(
+                    "Only a pending or confirmed appointment can be moved.", "BOOKING.CANNOT_RESCHEDULE");
+            if (stored == null) await _subscriptionService.EnsureActiveAsync(examined.FkDoctorId);
+            stored = await BookFollowUpAsync(stored, examined, branch, date, slot);
+        }
+
+        var result = _mapper.Map<AppointmentModel>(stored);
+        result.BranchName = branch.Name;
+        return result;
+    }
+
+    private Task<Core.Entities.Appointment> BookFollowUpAsync(
+        Core.Entities.Appointment? stored, Core.Entities.Appointment examined, Core.Entities.Branch branch, DateOnly date, TimeOnly slot) =>
+        _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var duration = GetDuration(branch, VisitType.FollowUp);
+            await EnsureSlotIsFreeAsync(branch, date, slot, duration, isOnline: false, stored?.Id);
+
+            var followUp = stored;
+            if (followUp == null)
+            {
+                var settings = await _settingService.GetBookingSettingsAsync(examined.FkDoctorId);
+                followUp = new Core.Entities.Appointment
+                {
+                    FkSourceAppointmentId = examined.Id,
+                    FkPatientId = examined.FkPatientId,
+                    FkDoctorId = examined.FkDoctorId,
+                    VisitType = (int)VisitType.FollowUp,
+                    BookingSource = (int)BookingSource.WalkIn,
+                    PaymentMethod = (int)(settings.AcceptCash ? PaymentMethod.Cash : PaymentMethod.Electronic),
+                    PaymentStatus = (int)PaymentStatus.Unpaid,
+                    Status = (int)AppointmentStatus.Confirmed
+                };
+                await _repository.AddAsync(followUp);
+            }
+
+            followUp.FkBranchId = branch.Id;
+            followUp.AppointmentDate = date;
+            followUp.TimeSlot = slot;
+            followUp.DurationMinutes = duration;
+            if (followUp.PaymentStatus == (int)PaymentStatus.Unpaid) followUp.FeeAmount = GetFee(branch, VisitType.FollowUp);
+            await _repository.SaveChangesAsync();
+            return followUp;
+        }, BookingLock(branch.Id, date));
+
     private static void ApplyDetails(Core.Entities.Appointment appointment, AppointmentModel dto)
     {
         appointment.PaymentMethod = (int)dto.PaymentMethod;

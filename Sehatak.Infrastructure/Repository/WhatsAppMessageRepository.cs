@@ -24,6 +24,7 @@ public class WhatsAppMessageRepository(ApplicationDbContext context)
             .Include(a => a.Patient)
             .Include(a => a.Doctor)
             .Include(a => a.Branch)
+            .Include(a => a.SourceAppointment)
             .OrderBy(a => a.AppointmentDate).ThenBy(a => a.TimeSlot)
             .ToListAsync();
     }

@@ -19,6 +19,11 @@ public class AppointmentRepository(ApplicationDbContext context)
                 && a.Status != (int)AppointmentStatus.NoShow)
             .ToListAsync();
 
+    public Task<Appointment?> GetFollowUpAsync(int sourceAppointmentId) =>
+        GetAll().FirstOrDefaultAsync(a => a.FkSourceAppointmentId == sourceAppointmentId
+            && a.Status != (int)AppointmentStatus.Cancelled
+            && a.Status != (int)AppointmentStatus.NoShow);
+
     public Task<List<Appointment>> GetByDateAsync(int doctorId, DateOnly date) =>
         FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == date)
             .Include(a => a.Patient)

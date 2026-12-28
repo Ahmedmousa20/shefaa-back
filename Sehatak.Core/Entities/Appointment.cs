@@ -57,7 +57,16 @@ public class Appointment : TransactionEntityBase
     [Column("reserves_slot")]
     public bool ReservesSlot { get; set; } = true;
 
+    /// <summary>For a follow-up that the doctor set while writing a visit: the appointment of that visit.</summary>
+    [Column("fk_source_appointment_id")]
+    public int? FkSourceAppointmentId { get; set; }
+
     // Navigation
+    [ForeignKey("FkSourceAppointmentId")]
+    public Appointment? SourceAppointment { get; set; }
+
+    public ICollection<Appointment> FollowUps { get; set; } = new List<Appointment>();
+
     [ForeignKey("FkPatientId")]
     public Patient? Patient { get; set; }
 

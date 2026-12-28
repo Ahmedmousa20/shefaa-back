@@ -111,10 +111,12 @@ public class WhatsAppNotifier(
         var start = StartUtc(appointment);
         var status = (AppointmentStatus)appointment.Status;
         if (status != AppointmentStatus.Completed && start <= now) return [];
+        // A follow-up set during a visit counts only once that visit is over
+        if (appointment.SourceAppointment is { } examined && examined.Status != (int)AppointmentStatus.Completed) return [];
 
         // A booking that moved to another time gets its messages again
         var aboutThisTime = earlier.Where(m => m.AppointmentAt == start).ToList();
-        var open = rules.Where(r => aboutThisTime.All(m => m.FkAutomationRuleId != r.Id)).ToList();
+        var open = rules.Where(r => r.VisitType == appointment.VisitType && aboutThisTime.All(m => m.FkAutomationRuleId != r.Id)).ToList();
 
         var changedAt = appointment.LastUpdateDate ?? appointment.CreationDate;
         List<AutomationRule> Of(AutomationTrigger trigger) => changedAt < now - Recent

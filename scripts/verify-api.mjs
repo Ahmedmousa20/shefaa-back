@@ -227,6 +227,34 @@ else {
     && (await saveVisit(B, { fkAppointmentId: examined.id, notes: 'x' })).status === 404
     && (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: B })).data.length === 0);
   check('visits are counted on the patient', (await call('GET', `patients/${examined.fkPatientId}`, { token: A })).data.visitsCount === 1);
+
+  // The consultation that the doctor sets while writing the visit
+  const later = nextDay(14, d => d !== 5);
+  const withFollowUp = (followUp, notes = 'ملاحظة') => saveVisit(A, { fkAppointmentId: examined.id, notes, followUp: followUp && { fkBranchId: branch.id, appointmentDate: later, ...followUp } });
+  const booked = await withFollowUp({ timeSlot: '18:00:00' });
+  const followUp = booked.data?.followUp;
+  const row = (await call('GET', `appointments/${followUp?.id}`, { token: A })).data;
+  check('a consultation is booked with the visit, as a confirmed follow-up of the same patient', row?.visitType === 1 && row.status === 1 && row.feeAmount === 150
+    && row.paymentStatus === 0 && row.fkPatientId === examined.fkPatientId && row.appointmentDate.startsWith(later), [booked.json, row]);
+  check('its time is taken', !(await call('GET', `appointments/available-slots?branchId=${branch.id}&date=${later}&visitType=1`, { token: A })).data.includes('06:00 PM')
+    && (await clinic(A, { appointmentDate: later, timeSlot: '18:00:00' })).key === 'BOOKING.SLOT_TAKEN');
+  check('it comes back with the visit', [(await call('GET', `visits/${visitRow.id}`, { token: A })).data.followUp?.id,
+    (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: A })).data[0].followUp?.id].every(id => id === followUp.id));
+  const again = await Promise.all(['١', '٢'].map(notes => withFollowUp({ timeSlot: '18:00:00' }, notes)));
+  check('saving again books nothing new', again.every(r => r.data?.followUp?.id === followUp.id), again.map(r => r.json));
+  await clinic(A, { appointmentDate: later, timeSlot: '19:00:00' });
+  const refused = [await withFollowUp({ timeSlot: '19:00:00' }, 'مرفوض'), await withFollowUp({ timeSlot: '18:07:00' }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: cairo(-1) }),
+    await withFollowUp({ timeSlot: null }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
+  check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.TIME_REQUIRED,BOOKING.DAY_CLOSED', refused.map(r => r.json));
+  check('a refused consultation saves nothing of the visit', (await call('GET', `visits/${visitRow.id}`, { token: A })).data.notes !== 'مرفوض');
+  check("refuses another clinic's branch", (await withFollowUp({ timeSlot: '18:20:00', fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id })).status === 404);
+  const moved = await withFollowUp({ timeSlot: '20:00:00' });
+  check('a new time moves the same consultation', moved.data?.followUp?.id === followUp.id && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.timeSlot === '20:00:00', moved.json);
+  check('saving without it cancels it', !(await withFollowUp(null)).data.followUp && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.status === 5);
+  const second = (await withFollowUp({ timeSlot: '20:00:00' })).data?.followUp;
+  check('and a new one can be set after that', second && second.id !== followUp.id, second);
+  await call('POST', `appointments/cancel/${second.id}`, { token: A });
+  check('one cancelled from the bookings leaves the visit too', !(await call('GET', `visits/${visitRow.id}`, { token: A })).data.followUp);
   check('a visit and a prescription can’t be deleted', (await call('DELETE', `visits/${visitRow.id}`, { token: A })).status === 403
     && (await call('DELETE', 'prescriptions/1', { token: A })).status === 403);
 }

@@ -18,6 +18,12 @@ public interface IAppointmentService : IGenericService<Core.Entities.Appointment
 
     /// <summary>Books from the public page (isOnline) or from the clinic's dashboard.</summary>
     Task<AppointmentModel> CreateBookingAsync(AppointmentModel model, int doctorId, bool isOnline);
+
+    /// <summary>
+    /// Books, moves or (null) cancels the follow-up of an examined appointment.
+    /// Returns the follow-up as it is now, or null when there is none.
+    /// </summary>
+    Task<AppointmentModel?> SaveFollowUpAsync(Core.Entities.Appointment examined, AppointmentModel? model);
 }
 
 public class WaitingScreenModel
