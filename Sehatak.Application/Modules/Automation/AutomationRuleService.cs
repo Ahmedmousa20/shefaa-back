@@ -18,7 +18,7 @@ public class AutomationRuleService(
     private const int MinMinutesBefore = 15;
     public const int MaxDaysBefore = 30;
 
-    // Clinics share the rows of the texts, so one text is never added twice
+    // Rules with the same text share its row, so it is never added twice
     private const string Lock = "automation-rules";
 
     public async Task<List<AutomationRuleModel>> GetAsync(int doctorId)
@@ -136,10 +136,10 @@ public class AutomationRuleService(
 
         rule.Body = AutomationText.Normalize(model.Body);
         var (name, body, examples) = AutomationText.ToTemplate(rule.Body);
-        var template = await repository.GetTemplateAsync(name);
+        var template = await repository.GetTemplateAsync(rule.FkDoctorId, name);
         if (template == null)
         {
-            template = new WhatsAppTemplate { Name = name, Body = body, Examples = examples };
+            template = new WhatsAppTemplate { FkDoctorId = rule.FkDoctorId, Name = name, Body = body, Examples = examples };
             repository.AddTemplate(template);
             await repository.SaveChangesAsync();
         }

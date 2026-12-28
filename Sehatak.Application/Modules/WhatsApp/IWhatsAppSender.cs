@@ -5,16 +5,20 @@ namespace Sehatak.Application.Modules.WhatsApp;
 /// <summary>The connection to the WhatsApp provider.</summary>
 public interface IWhatsAppSender
 {
-    bool IsConnected { get; }
+    /// <summary>False until the platform's app at Meta is set up.</summary>
+    bool IsAvailable { get; }
 
-    /// <summary>Sends one approved template. The values fill its variables in order.</summary>
+    /// <summary>Sends one approved template from the clinic's number. The values fill its variables in order.</summary>
     Task<WhatsAppSendResult> SendTemplateAsync(
-        string mobile, string template, IReadOnlyList<string> values, CancellationToken cancellationToken = default);
+        WhatsAppConnection clinic, string mobile, string template, IReadOnlyList<string> values, CancellationToken cancellationToken = default);
 
     /// <summary>Asks for the state of a template, and submits it for approval when the provider doesn't have it.</summary>
     Task<WhatsAppTemplateResult> SubmitTemplateAsync(
-        string template, string body, IReadOnlyList<string> examples, CancellationToken cancellationToken = default);
+        WhatsAppConnection clinic, string template, string body, IReadOnlyList<string> examples, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Where one clinic's messages go out from.</summary>
+public record WhatsAppConnection(string PhoneNumberId, string BusinessAccountId, string AccessToken);
 
 public enum WhatsAppSendOutcome
 {
@@ -29,8 +33,11 @@ public enum WhatsAppSendOutcome
 }
 
 /// <param name="Error">What the provider said, without the patient's details.</param>
-public record WhatsAppSendResult(WhatsAppSendOutcome Outcome, string? MessageId = null, string? Error = null);
+/// <param name="Problem">What the clinic has to solve at Meta, when that is the reason.</param>
+public record WhatsAppSendResult(
+    WhatsAppSendOutcome Outcome, string? MessageId = null, string? Error = null, WhatsAppAccountProblem? Problem = null);
 
 /// <param name="Status">Null when the provider can't be asked now.</param>
 /// <param name="Reason">Why the text was rejected, or why the provider can't be asked.</param>
-public record WhatsAppTemplateResult(WhatsAppTemplateStatus? Status, string? Reason = null);
+/// <param name="Problem">What the clinic has to solve at Meta, when that is the reason.</param>
+public record WhatsAppTemplateResult(WhatsAppTemplateStatus? Status, string? Reason = null, WhatsAppAccountProblem? Problem = null);

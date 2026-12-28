@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IVisitRepository, VisitRepository>();
         services.AddScoped<IWhatsAppMessageRepository, WhatsAppMessageRepository>();
+        services.AddScoped<IWhatsAppAccountRepository, WhatsAppAccountRepository>();
         services.AddScoped<IAutomationRuleRepository, AutomationRuleRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -68,7 +69,7 @@ public static class DependencyInjection
         services.AddScoped<ISubscriptionService, SubscriptionService>();
         services.AddScoped<IWhatsAppService, WhatsAppService>();
         services.AddScoped<IAutomationRuleService, AutomationRuleService>();
-        AddWhatsAppSender(services, configuration);
+        AddWhatsApp(services, configuration);
         services.AddScoped<IReferralService, ReferralService>();
         services.AddScoped<IPortfolioItemService, PortfolioItemService>();
         services.AddScoped<IPageSectionService, PageSectionService>();
@@ -94,19 +95,24 @@ public static class DependencyInjection
         return services;
     }
 
-    private static void AddWhatsAppSender(IServiceCollection services, IConfiguration configuration)
+    private static void AddWhatsApp(IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.GetSection("WhatsApp").Get<WhatsAppOptions>() ?? new WhatsAppOptions();
+        services.AddSingleton(options);
+        services.AddSingleton<WhatsAppSecrets>();
+        services.AddScoped<IWhatsAppAccountService, WhatsAppAccountService>();
+        services.AddScoped<IWhatsAppWebhookService, WhatsAppWebhookService>();
+        services.AddHttpClient<MetaApi>(client => client.Timeout = TimeSpan.FromSeconds(20))
+            // Its log lines have the addresses, with the ids of the numbers and the codes of the linking
+            .RemoveAllLoggers();
+
         if (!options.IsComplete)
         {
             services.AddSingleton<IWhatsAppSender, NotConnectedWhatsAppSender>();
             return;
         }
 
-        services.AddSingleton(options);
-        services.AddHttpClient<IWhatsAppSender, MetaWhatsAppSender>(client => client.Timeout = TimeSpan.FromSeconds(20))
-            // Its log lines have the address with the number's id, once for each message
-            .RemoveAllLoggers();
+        services.AddTransient<IWhatsAppSender, MetaWhatsAppSender>();
         services.AddScoped<IWhatsAppNotifier, WhatsAppNotifier>();
         services.AddHostedService<WhatsAppBackgroundService>();
     }

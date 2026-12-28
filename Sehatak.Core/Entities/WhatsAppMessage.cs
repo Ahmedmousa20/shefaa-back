@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Sehatak.Core.Entities.Base;
+using Sehatak.Core.Enums;
 
 namespace Sehatak.Core.Entities;
 
@@ -34,7 +35,7 @@ public class WhatsAppMessage : EntityBase
 
     [MaxLength(50)]
     [Column("status")]
-    public string Status { get; set; } = "pending";
+    public string Status { get; set; } = WhatsAppMessageStatus.Pending;
 
     [MaxLength(200)]
     [Column("provider_message_id")]
@@ -43,6 +44,13 @@ public class WhatsAppMessage : EntityBase
     [MaxLength(200)]
     [Column("error")]
     public string? Error { get; set; }
+
+    /// <summary>
+    /// When the clinic cleared its log. The text is gone, and the row stays without it: it counts in the plan's
+    /// monthly messages, and it stops the same reminder from going out twice.
+    /// </summary>
+    [Column("cleared_at")]
+    public DateTime? ClearedAt { get; set; }
 
     [Column("creation_date")]
     public DateTime CreationDate { get; set; } = DateTime.UtcNow;

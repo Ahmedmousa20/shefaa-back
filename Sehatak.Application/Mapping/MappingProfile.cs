@@ -113,6 +113,7 @@ public class MappingProfile : Profile
         CreateMap<WhatsAppMessage, WhatsAppMessageModel>().ReverseMap()
             .ForMember(d => d.Patient, opt => opt.Ignore())
             .ForMember(d => d.Doctor, opt => opt.Ignore());
+        CreateMap<WhatsAppAccount, WhatsAppAccountModel>();
 
         // ── Referral ──
         CreateMap<Referral, ReferralModel>().ReverseMap();

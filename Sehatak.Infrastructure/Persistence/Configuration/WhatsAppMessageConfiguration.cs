@@ -11,6 +11,9 @@ public class WhatsAppMessageConfiguration : IEntityTypeConfiguration<WhatsAppMes
         // One message of each rule for each time of a booking
         builder.HasIndex(m => new { m.FkAppointmentId, m.FkAutomationRuleId, m.AppointmentAt }).IsUnique();
 
+        // Meta reports what happened to a message by this id
+        builder.HasIndex(m => m.ProviderMessageId);
+
         builder.HasOne(m => m.Appointment)
             .WithMany()
             .HasForeignKey(m => m.FkAppointmentId)

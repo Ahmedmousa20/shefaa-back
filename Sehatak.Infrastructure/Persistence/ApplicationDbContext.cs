@@ -69,6 +69,7 @@ public class ApplicationDbContext(
     #region Communication
 
     public DbSet<WhatsAppMessage> WhatsAppMessages => Set<WhatsAppMessage>();
+    public DbSet<WhatsAppAccount> WhatsAppAccounts => Set<WhatsAppAccount>();
     public DbSet<WhatsAppTemplate> WhatsAppTemplates => Set<WhatsAppTemplate>();
     public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
     public DbSet<Referral> Referrals => Set<Referral>();
@@ -107,6 +108,7 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new PatientConfiguration());
         modelBuilder.ApplyConfiguration(new WorkingDayConfiguration());
         modelBuilder.ApplyConfiguration(new WhatsAppMessageConfiguration());
+        modelBuilder.ApplyConfiguration(new WhatsAppAccountConfiguration());
         modelBuilder.ApplyConfiguration(new WhatsAppTemplateConfiguration());
         modelBuilder.ApplyConfiguration(new AutomationRuleConfiguration());
         modelBuilder.ApplyConfiguration(new PageSectionConfiguration());
@@ -186,6 +188,8 @@ public class ApplicationDbContext(
         modelBuilder.Entity<Subscription>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<RefreshToken>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<WhatsAppMessage>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<WhatsAppAccount>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<WhatsAppTemplate>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<AutomationRule>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PortfolioItem>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PageSection>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
