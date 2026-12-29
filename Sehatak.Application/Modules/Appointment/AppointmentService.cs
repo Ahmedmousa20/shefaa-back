@@ -141,6 +141,19 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
                 return await _repository.SaveChangesAsync();
             }, $"queue:{appointment.FkDoctorId}:{appointment.AppointmentDate:yyyyMMdd}");
         }
+        else if (newStatus == AppointmentStatus.WithDoctor)
+        {
+            // One patient at a time, in all the doctor's branches. The lock keeps two from going in together.
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                // A visit left open on an earlier day doesn't stop today's queue
+                var patientInExam = await _repository.GetPatientInExamAsync(appointment.FkDoctorId, appointment.AppointmentDate);
+                if (patientInExam != null) throw new PatientInExamException(patientInExam);
+
+                appointment.Status = (int)newStatus;
+                return await _repository.SaveChangesAsync();
+            }, $"exam:{appointment.FkDoctorId}");
+        }
         else
         {
             appointment.Status = (int)newStatus;

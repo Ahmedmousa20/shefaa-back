@@ -78,4 +78,11 @@ public class AppointmentRepository(ApplicationDbContext context)
     public async Task<int> GetLastQueueNumberAsync(int doctorId, DateOnly date) =>
         await FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == date)
             .MaxAsync(a => a.QueueNumber) ?? 0;
+
+    public Task<string?> GetPatientInExamAsync(int doctorId, DateOnly fromDate) =>
+        FindByCondition(a => a.FkDoctorId == doctorId
+                && a.AppointmentDate >= fromDate
+                && a.Status == (int)AppointmentStatus.WithDoctor)
+            .Select(a => a.Patient!.Name)
+            .FirstOrDefaultAsync();
 }

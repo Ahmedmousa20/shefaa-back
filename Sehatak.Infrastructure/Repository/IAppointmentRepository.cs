@@ -19,4 +19,7 @@ public interface IAppointmentRepository : IGenericRepository<Appointment>
 
     /// <summary>The highest queue number given out on that day, 0 when there is none.</summary>
     Task<int> GetLastQueueNumberAsync(int doctorId, DateOnly date);
+
+    /// <summary>The name of the patient who is with the doctor, from that day on. Null when there is none.</summary>
+    Task<string?> GetPatientInExamAsync(int doctorId, DateOnly fromDate);
 }

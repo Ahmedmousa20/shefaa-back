@@ -130,6 +130,9 @@ else {
       const screen = (await call('GET', 'appointments/waiting-screen', { token: A })).data;
       check('the waiting screen shows the current and the next patient', screen.currentQueueNumber === queue.waiting[0].queueNumber
         && screen.nextQueueNumber === queue.waiting[1].queueNumber, screen);
+      const second = await step('start-exam', walkIns[0].data.id);
+      check('a second patient can’t go in, and the answer names the first', second.status === 409
+        && second.key === 'BOOKING.PATIENT_IN_EXAM' && second.json.error.details.patientName[0] === walkIns[1].data.patientName, second.json);
     }
   }
   check('completed can’t be cancelled', (await step('cancel', walkIns[1].data.id)).status === 400);
