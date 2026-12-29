@@ -17,6 +17,8 @@ public class AccountChargeModel
     /// <summary>Everything paid towards it so far, whatever the day.</summary>
     public decimal Paid { get; set; }
     public decimal Remaining => Amount - Paid;
+    /// <summary>Only for a visit fee: the method chosen when booking.</summary>
+    public PaymentMethod? PaymentMethod { get; set; }
     public string? Notes { get; set; }
     public List<AccountPaymentModel> Payments { get; set; } = [];
 }
@@ -26,6 +28,8 @@ public class AccountPaymentModel
 {
     /// <summary>Null for a visit fee, which is collected on its appointment.</summary>
     public int? PaymentId { get; set; }
+    /// <summary>Only for a visit fee.</summary>
+    public int? AppointmentId { get; set; }
     public int PatientId { get; set; }
     public string PatientName { get; set; } = string.Empty;
     /// <summary>The work it was paid for. Null for a visit fee.</summary>
@@ -35,6 +39,7 @@ public class AccountPaymentModel
     public DateOnly Date { get; set; }
     public decimal Amount { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
+    public bool HasAttachment { get; set; }
     public string? Notes { get; set; }
 }
 
@@ -91,6 +96,8 @@ public class SaveChargeModel
     /// <summary>Only when adding: what the patient paid at once, on the same day.</summary>
     public decimal PaidNow { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
+    /// <summary>The name of an uploaded transfer file, for an electronic payment. Optional.</summary>
+    public string? Attachment { get; set; }
 }
 
 public class SavePaymentModel
@@ -98,5 +105,15 @@ public class SavePaymentModel
     public decimal Amount { get; set; }
     public DateOnly Date { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
+    /// <summary>The name of an uploaded transfer file, for an electronic payment. Optional.</summary>
+    public string? Attachment { get; set; }
     public string? Notes { get; set; }
+}
+
+/// <summary>How a visit fee was paid. Without a method, the one chosen when booking is kept.</summary>
+public class CollectFeeModel
+{
+    public PaymentMethod? PaymentMethod { get; set; }
+    /// <summary>The name of an uploaded transfer file, for an electronic payment. Optional.</summary>
+    public string? Attachment { get; set; }
 }

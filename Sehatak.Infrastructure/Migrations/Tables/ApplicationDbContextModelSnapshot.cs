@@ -99,6 +99,11 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("text")
                         .HasColumnName("notes");
 
+                    b.Property<string>("PaymentAttachment")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("payment_attachment");
+
                     b.Property<int>("PaymentMethod")
                         .HasColumnType("integer")
                         .HasColumnName("payment_method");
@@ -411,6 +416,11 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("amount");
+
+                    b.Property<string>("Attachment")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("attachment");
 
                     b.Property<uint>("ConcurrencyVersion")
                         .IsConcurrencyToken()

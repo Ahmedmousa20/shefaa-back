@@ -1,3 +1,4 @@
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -25,4 +26,5 @@ public interface IAccountService
 
     Task AddPaymentAsync(int doctorId, int chargeId, SavePaymentModel model);
     Task DeletePaymentAsync(int doctorId, int paymentId);
+    Task<StoredFile?> OpenAttachmentAsync(int doctorId, int paymentId);
 }

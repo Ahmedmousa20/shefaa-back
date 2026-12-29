@@ -2,6 +2,7 @@ using System.Globalization;
 using AutoMapper;
 using Sehatak.Application.Common;
 using Sehatak.Application.Generic;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Patient;
 using Sehatak.Application.Modules.Setting;
 using Sehatak.Application.Modules.Subscription;
@@ -36,6 +37,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
     private readonly IPatientService _patientService;
     private readonly ISubscriptionService _subscriptionService;
     private readonly IDoctorSettingService _settingService;
+    private readonly IPaymentAttachmentService _attachmentService;
     private readonly IUnitOfWork _unitOfWork;
 
     public AppointmentService(
@@ -46,6 +48,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         IPatientService patientService,
         ISubscriptionService subscriptionService,
         IDoctorSettingService settingService,
+        IPaymentAttachmentService attachmentService,
         IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
@@ -56,6 +59,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         _patientService = patientService;
         _subscriptionService = subscriptionService;
         _settingService = settingService;
+        _attachmentService = attachmentService;
         _unitOfWork = unitOfWork;
     }
 
@@ -175,15 +179,31 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         await _repository.SaveChangesAsync();
     }
 
-    public async Task CollectFeeAsync(int appointmentId)
+    public async Task CollectFeeAsync(int appointmentId, CollectFeeModel model)
     {
         var appointment = await GetEntityAsync(appointmentId);
         if ((AppointmentStatus)appointment.Status is AppointmentStatus.Cancelled or AppointmentStatus.NoShow)
             throw new BusinessValidationException(
                 "A cancelled or missed appointment has no fee to collect.", "BOOKING.INVALID_TRANSITION");
 
-        SetPaymentStatus(appointment, PaymentStatus.Paid);
+        // Already collected, maybe from another screen. The first record stays.
+        if (appointment.PaymentStatus == (int)PaymentStatus.Paid) return;
+
+        var method = model.PaymentMethod ?? (PaymentMethod)appointment.PaymentMethod;
+        if (!Enum.IsDefined(method))
+            throw new BusinessValidationException("Unknown payment method.");
+        if (appointment.PaymentMethod != (int)method)
+            EnsureAccepted(method, await _settingService.GetBookingSettingsAsync(appointment.FkDoctorId));
+
+        appointment.PaymentMethod = (int)method;
+        SetPaymentStatus(appointment, PaymentStatus.Paid, model.Attachment);
         await _repository.SaveChangesAsync();
+    }
+
+    public async Task<StoredFile?> OpenPaymentAttachmentAsync(int appointmentId)
+    {
+        var appointment = await GetEntityAsync(appointmentId);
+        return _attachmentService.Open(appointment.FkDoctorId, appointment.PaymentAttachment);
     }
 
     // ── Booking ──
@@ -280,7 +300,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             Notes = model.Notes,
             FeeAmount = GetFee(branch, model.VisitType)
         };
-        SetPaymentStatus(appointment, isOnline ? PaymentStatus.Unpaid : model.PaymentStatus);
+        SetPaymentStatus(appointment, isOnline ? PaymentStatus.Unpaid : model.PaymentStatus, model.PaymentAttachment);
 
         await _repository.AddAsync(appointment);
         await _repository.SaveChangesAsync();
@@ -308,6 +328,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         if (appointment.PaymentMethod != (int)dto.PaymentMethod)
             EnsureAccepted(dto.PaymentMethod, await _settingService.GetBookingSettingsAsync(appointment.FkDoctorId));
 
+        var oldAttachment = appointment.PaymentAttachment;
         var isMoved = appointment.FkBranchId != branch.Id
             || appointment.AppointmentDate != date
             || appointment.TimeSlot != slot;
@@ -344,6 +365,9 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             ApplyDetails(appointment, dto);
             await _repository.SaveChangesAsync();
         }
+
+        if (appointment.PaymentAttachment != oldAttachment)
+            _attachmentService.Delete(appointment.FkDoctorId, oldAttachment);
 
         return ApiResponse<AppointmentModel>.Success(_mapper.Map<AppointmentModel>(appointment));
     }
@@ -414,20 +438,28 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             return followUp;
         }, BookingLock(branch.Id, date));
 
-    private static void ApplyDetails(Core.Entities.Appointment appointment, AppointmentModel dto)
+    private void ApplyDetails(Core.Entities.Appointment appointment, AppointmentModel dto)
     {
         appointment.PaymentMethod = (int)dto.PaymentMethod;
-        SetPaymentStatus(appointment, dto.PaymentStatus);
+        SetPaymentStatus(appointment, dto.PaymentStatus, dto.PaymentAttachment);
         appointment.IsUrgent = dto.IsUrgent;
         appointment.Notes = dto.Notes;
     }
 
-    /// <summary>Keeps the day the fee was collected, so it counts in the accounts of that day.</summary>
-    private static void SetPaymentStatus(Core.Entities.Appointment appointment, PaymentStatus status)
+    /// <summary>
+    /// Keeps the day the fee was collected, so it counts in the accounts of that day. The transfer file
+    /// stays only while the fee is paid electronically, and a new one replaces it.
+    /// </summary>
+    private void SetPaymentStatus(Core.Entities.Appointment appointment, PaymentStatus status, string? attachment)
     {
         appointment.PaymentStatus = (int)status;
         if (status == PaymentStatus.Unpaid) appointment.FeePaidOn = null;
         else appointment.FeePaidOn ??= ClinicClock.Today;
+
+        var method = (PaymentMethod)appointment.PaymentMethod;
+        if (status == PaymentStatus.Unpaid || method == PaymentMethod.Cash) appointment.PaymentAttachment = null;
+        else appointment.PaymentAttachment =
+            _attachmentService.GetForPayment(appointment.FkDoctorId, method, attachment) ?? appointment.PaymentAttachment;
     }
 
     // ── Rules ──

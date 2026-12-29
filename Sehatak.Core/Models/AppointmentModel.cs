@@ -22,6 +22,9 @@ public class AppointmentModel
     public int? QueueNumber { get; set; }
     public string? Notes { get; set; }
     public decimal? FeeAmount { get; set; }
+    /// <summary>Only when saving: the name of an uploaded transfer file. Without it, a stored one stays.</summary>
+    public string? PaymentAttachment { get; set; }
+    public bool HasPaymentAttachment { get; set; }
     public DateTime CreationDate { get; set; }
 
     // Computed / joined

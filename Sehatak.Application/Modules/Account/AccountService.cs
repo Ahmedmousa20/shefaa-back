@@ -1,3 +1,4 @@
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.Common;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
@@ -14,6 +15,7 @@ public class AccountService(
     IAccountRepository accountRepository,
     IGenericRepository<ChargePayment> paymentRepository,
     IGenericRepository<Core.Entities.Patient> patientRepository,
+    IPaymentAttachmentService attachmentService,
     IUnitOfWork unitOfWork) : IAccountService
 {
     private const int MaxTitleLength = 200;
@@ -90,7 +92,10 @@ public class AccountService(
 
         if (model.PaidNow != 0)
         {
-            var payment = new SavePaymentModel { Amount = model.PaidNow, Date = model.Date, PaymentMethod = model.PaymentMethod };
+            var payment = new SavePaymentModel
+            {
+                Amount = model.PaidNow, Date = model.Date, PaymentMethod = model.PaymentMethod, Attachment = model.Attachment
+            };
             charge.Payments.Add(NewPayment(charge, payment));
         }
 
@@ -123,12 +128,15 @@ public class AccountService(
 
     public async Task DeletePaymentAsync(int doctorId, int paymentId)
     {
-        var payment = await paymentRepository.FirstOrDefaultAsync(p => p.Id == paymentId && p.Charge!.FkDoctorId == doctorId)
-            ?? throw new NotFoundException("Payment", paymentId);
+        var payment = await GetPaymentAsync(doctorId, paymentId);
 
         paymentRepository.Remove(payment);
         await paymentRepository.SaveChangesAsync();
+        attachmentService.Delete(doctorId, payment.Attachment);
     }
+
+    public async Task<StoredFile?> OpenAttachmentAsync(int doctorId, int paymentId) =>
+        attachmentService.Open(doctorId, (await GetPaymentAsync(doctorId, paymentId)).Attachment);
 
     /// <summary>The lock keeps two payments at the same moment from passing what is left.</summary>
     private Task<int> ChangeChargeAsync(int doctorId, int chargeId, Action<PatientCharge> change) =>
@@ -141,7 +149,7 @@ public class AccountService(
             return await accountRepository.SaveChangesAsync();
         }, $"charge:{chargeId}");
 
-    private static ChargePayment NewPayment(PatientCharge charge, SavePaymentModel model)
+    private ChargePayment NewPayment(PatientCharge charge, SavePaymentModel model)
     {
         EnsureAmount(model.Amount);
         EnsureDate(model.Date);
@@ -156,6 +164,7 @@ public class AccountService(
             Amount = model.Amount,
             PaymentDate = model.Date,
             PaymentMethod = (int)model.PaymentMethod,
+            Attachment = attachmentService.GetForPayment(charge.FkDoctorId, model.PaymentMethod, model.Attachment),
             Notes = Clean(model.Notes)
         };
     }
@@ -196,6 +205,10 @@ public class AccountService(
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private async Task<ChargePayment> GetPaymentAsync(int doctorId, int paymentId) =>
+        await paymentRepository.FirstOrDefaultAsync(p => p.Id == paymentId && p.Charge!.FkDoctorId == doctorId)
+            ?? throw new NotFoundException("Payment", paymentId);
 
     private async Task<Core.Entities.Patient> GetPatientAsync(int doctorId, int patientId) =>
         await patientRepository.FirstOrDefaultAsync(p => p.Id == patientId && p.FkDoctorId == doctorId)

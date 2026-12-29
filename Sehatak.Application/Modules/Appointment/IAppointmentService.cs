@@ -1,4 +1,5 @@
 using Sehatak.Application.Generic;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.Enums;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
@@ -11,7 +12,8 @@ public interface IAppointmentService : IGenericService<Core.Entities.Appointment
     Task<WaitingScreenModel> GetWaitingScreenDataAsync(int doctorId);
     Task<AppointmentModel> TransitionStatusAsync(int appointmentId, AppointmentStatus newStatus);
     Task SetUrgentAsync(int appointmentId, bool isUrgent);
-    Task CollectFeeAsync(int appointmentId);
+    Task CollectFeeAsync(int appointmentId, CollectFeeModel model);
+    Task<StoredFile?> OpenPaymentAttachmentAsync(int appointmentId);
 
     /// <summary>Free start times ("05:20 PM") of a branch. Online patients are also held to the booking window.</summary>
     Task<List<string>> GetAvailableSlotsAsync(int branchId, DateOnly date, VisitType visitType, int doctorId, bool isOnline);

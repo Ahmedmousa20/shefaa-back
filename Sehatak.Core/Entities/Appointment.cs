@@ -38,6 +38,11 @@ public class Appointment : TransactionEntityBase
     [Column("fee_paid_on")]
     public DateOnly? FeePaidOn { get; set; }
 
+    /// <summary>The file name of the transfer picture or PDF, for a fee paid electronically.</summary>
+    [MaxLength(100)]
+    [Column("payment_attachment")]
+    public string? PaymentAttachment { get; set; }
+
     [Column("status")]
     public int Status { get; set; } // 0=Pending, 1=Confirmed, 2=CheckedIn, 3=WithDoctor, 4=Completed, 5=Cancelled, 6=NoShow
 

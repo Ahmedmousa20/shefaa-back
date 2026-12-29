@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Sehatak.Api.Controllers.GenericBase;
 using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Appointment;
@@ -71,10 +72,18 @@ public class AppointmentController : GenericBaseController<Core.Entities.Appoint
     }
 
     [HttpPost("collect-fee/{id}")]
-    public async Task<IActionResult> CollectFee(int id)
+    public async Task<IActionResult> CollectFee(
+        int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CollectFeeModel? model)
     {
-        await _appointmentService.CollectFeeAsync(id);
+        await _appointmentService.CollectFeeAsync(id, model ?? new CollectFeeModel());
         return Ok(ApiResponse<bool>.Success(true));
+    }
+
+    [HttpGet("{id:int}/payment-attachment")]
+    public async Task<IActionResult> GetPaymentAttachment(int id)
+    {
+        var file = await _appointmentService.OpenPaymentAttachmentAsync(id);
+        return file == null ? NotFound() : File(file.Content, file.ContentType);
     }
 
     [HttpGet("queue/today")]

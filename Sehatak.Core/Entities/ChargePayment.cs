@@ -25,6 +25,11 @@ public class ChargePayment : TransactionEntityBase
     [Column("notes")]
     public string? Notes { get; set; }
 
+    /// <summary>The file name of the transfer picture or PDF, for an electronic payment.</summary>
+    [MaxLength(100)]
+    [Column("attachment")]
+    public string? Attachment { get; set; }
+
     // Navigation
     [ForeignKey("FkChargeId")]
     public PatientCharge? Charge { get; set; }

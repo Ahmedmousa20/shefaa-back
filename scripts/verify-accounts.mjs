@@ -134,5 +134,74 @@ const refused = await Promise.all([
 ]);
 check('but not the totals of the clinic, and can’t change or delete', refused.every((r) => r.status === 403), refused.map((r) => r.status));
 
+// ── The file of an electronic transfer ──
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
+const upload = async (token, content) => {
+  const form = new FormData();
+  form.append('file', new Blob([content]), 'transfer');
+  const response = await fetch(`${base}/api/accounts/attachments`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form });
+  const json = await response.json().catch(() => undefined);
+  return { status: response.status, data: json?.data, key: json?.error?.messageKey };
+};
+const open = async (token, path) => {
+  const response = await fetch(`${base}/api/${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  return { status: response.status, type: response.headers.get('content-type'), body: Buffer.from(await response.arrayBuffer()) };
+};
+const sameFile = (file, content, type) => file.status === 200 && file.type === type && file.body.equals(content);
+const visitById = async (id) => (await call('GET', `appointments/${id}`, A)).data;
+
+const picture = (await upload(S, png)).data;
+const document = (await upload(A, pdf)).data;
+check('a picture and a PDF upload', /^[0-9a-f]{32}\.png$/.test(picture) && /^[0-9a-f]{32}\.pdf$/.test(document), [picture, document]);
+check('anything else is refused', (await upload(A, '<script>alert(1)</script>')).key === 'FILE.INVALID_IMAGE_OR_PDF');
+const tooLarge = Buffer.alloc(10 * 1024 * 1024 + 1); png.copy(tooLarge);
+check('so is a file over 10 MB', (await upload(A, tooLarge)).key === 'FILE.TOO_LARGE');
+check('and one without signing in', (await upload(null, png)).status === 401);
+
+const transferPatient = (await walkIn('01200000009')).fkPatientId;
+await charge(S, { patientId: transferPatient, title: 'زراعة', paidNow: 100, paymentMethod: 1, attachment: picture });
+const implant = async () => (await account(transferPatient)).charges.find((c) => c.title === 'زراعة');
+const { chargeId: implantId } = await implant();
+await pay(A, implantId, { paymentMethod: 1, attachment: document });
+await pay(A, implantId, { paymentMethod: 1 });
+await pay(A, implantId, { paymentMethod: 0, attachment: picture });
+let transfers = (await implant()).payments;
+check('the file is optional, and only for electronic payments', transfers.map((p) => p.hasAttachment).join() === 'true,true,false,false', transfers);
+const [first, second, third] = transfers.map((p) => `accounts/payments/${p.paymentId}/attachment`);
+check('the doctor and the assistant open it', sameFile(await open(A, first), png, 'image/png') && sameFile(await open(S, second), pdf, 'application/pdf'));
+check('a payment without a file has none to open', (await open(A, third)).status === 404);
+check('another doctor and a visitor can’t open it', (await open(B, first)).status === 404 && (await open(null, first)).status === 401);
+
+const { data: chargeB } = await call('POST', 'appointments', B, { patientName: 'مريض آخر', patientMobile: '01200000010',
+  fkBranchId: (await call('GET', 'branches', B)).data[0].id, appointmentDate: today, visitType: 0, bookingSource: 2 });
+const doctorA = (await visitById(visit.id)).fkDoctorId;
+const stolen = await Promise.all([picture, `../${doctorA}/${picture}`, `..\\${doctorA}\\${picture}`].map((attachment) =>
+  call('POST', `appointments/collect-fee/${chargeB.id}`, B, { paymentMethod: 1, attachment })));
+check('another doctor can’t attach it to their own payment', stolen.every((r) => r.key === 'FILE.NOT_FOUND'), stolen);
+
+await call('DELETE', `accounts/payments/${transfers[0].paymentId}`, A);
+check('deleting a payment deletes its file', (await pay(A, implantId, { paymentMethod: 1, attachment: picture })).key === 'FILE.NOT_FOUND');
+
+const feeFile = (id) => `appointments/${id}/payment-attachment`;
+const cashBooking = await walkIn('01200000011');
+const collected = await call('POST', `appointments/collect-fee/${cashBooking.id}`, S, { paymentMethod: 1, attachment: (await upload(S, png)).data });
+let fee = await visitById(cashBooking.id);
+check('collecting a fee can change it to electronic, with a file', collected.status === 200 && fee.paymentMethod === 1 && fee.hasPaymentAttachment
+  && !fee.paymentAttachment && sameFile(await open(S, feeFile(cashBooking.id)), png, 'image/png'), fee);
+check('another doctor can’t open the file of a fee', (await open(B, feeFile(cashBooking.id))).status === 404);
+const feePayment = (await day(today)).payments.find((p) => p.appointmentId === cashBooking.id);
+check('the day shows that it has a file', feePayment?.hasAttachment === true, feePayment);
+
+const paidBooking = await walkIn('01200000012', { paymentStatus: 1, paymentMethod: 1, paymentAttachment: (await upload(A, png)).data });
+check('a booking paid now can have one', sameFile(await open(A, feeFile(paidBooking.id)), png, 'image/png'));
+const edit = async (changes) => call('PUT', 'appointments', A, { ...(await visitById(paidBooking.id)), ...changes });
+await edit({ notes: 'ملاحظة' });
+check('editing the booking keeps it', (await visitById(paidBooking.id)).hasPaymentAttachment === true);
+await edit({ paymentAttachment: (await upload(A, pdf)).data });
+check('a new one replaces it', sameFile(await open(A, feeFile(paidBooking.id)), pdf, 'application/pdf'));
+await edit({ paymentMethod: 0 });
+check('and it goes when the fee becomes cash', (await visitById(paidBooking.id)).hasPaymentAttachment === false && (await open(A, feeFile(paidBooking.id))).status === 404);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

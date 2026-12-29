@@ -78,12 +78,14 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
             .OrderBy(a => a.Id)
             .Select(a => new AccountPaymentModel
             {
+                AppointmentId = a.Id,
                 PatientId = a.FkPatientId,
                 PatientName = a.Patient!.Name,
                 VisitType = (VisitType)a.VisitType,
                 Date = day,
                 Amount = a.FeeAmount!.Value,
-                PaymentMethod = (PaymentMethod)a.PaymentMethod
+                PaymentMethod = (PaymentMethod)a.PaymentMethod,
+                HasAttachment = a.PaymentAttachment != null
             })
             .ToListAsync();
         var payments = await Payments(doctorId)
@@ -98,6 +100,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
                 Date = day,
                 Amount = p.Amount,
                 PaymentMethod = (PaymentMethod)p.PaymentMethod,
+                HasAttachment = p.Attachment != null,
                 Notes = p.Notes
             })
             .ToListAsync();
@@ -175,6 +178,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
             .Select(a => new
             {
                 a.Id, a.FkPatientId, a.Patient!.Name, a.VisitType, a.AppointmentDate, a.PaymentStatus, a.FeePaidOn, a.PaymentMethod,
+                HasAttachment = a.PaymentAttachment != null,
                 Fee = a.FeeAmount!.Value
             })
             .ToListAsync();
@@ -189,17 +193,20 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
             Date = a.AppointmentDate,
             Amount = a.Fee,
             Paid = a.PaymentStatus == Paid ? a.Fee : 0,
+            PaymentMethod = (PaymentMethod)a.PaymentMethod,
             // Paid in one go, on its appointment
             Payments = a.PaymentStatus != Paid ? [] :
             [
                 new AccountPaymentModel
                 {
+                    AppointmentId = a.Id,
                     PatientId = a.FkPatientId,
                     PatientName = a.Name,
                     VisitType = (VisitType)a.VisitType,
                     Date = a.FeePaidOn ?? a.AppointmentDate,
                     Amount = a.Fee,
-                    PaymentMethod = (PaymentMethod)a.PaymentMethod
+                    PaymentMethod = (PaymentMethod)a.PaymentMethod,
+                    HasAttachment = a.HasAttachment
                 }
             ]
         });
@@ -222,6 +229,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
                 Date = p.PaymentDate,
                 Amount = p.Amount,
                 PaymentMethod = (PaymentMethod)p.PaymentMethod,
+                HasAttachment = p.Attachment != null,
                 Notes = p.Notes
             }).ToList()
         });

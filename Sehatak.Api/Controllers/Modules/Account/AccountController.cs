@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Account;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -18,10 +19,12 @@ namespace Sehatak.Api.Controllers.Modules.Account;
 public class AccountController : ControllerBase
 {
     private readonly IAccountService _service;
+    private readonly IPaymentAttachmentService _attachmentService;
 
-    public AccountController(IAccountService service)
+    public AccountController(IAccountService service, IPaymentAttachmentService attachmentService)
     {
         _service = service;
+        _attachmentService = attachmentService;
     }
 
     private int DoctorId => HttpContext.Items["DoctorId"] as int?
@@ -82,6 +85,23 @@ public class AccountController : ControllerBase
     {
         await _service.AddPaymentAsync(DoctorId, id, model);
         return Ok(ApiResponse<bool>.Success(true));
+    }
+
+    /// <summary>Uploads the picture or PDF of a transfer. The name it returns is sent with the payment.</summary>
+    [HttpPost("attachments")]
+    [AssistantAllowed]
+    public async Task<IActionResult> UploadAttachment(IFormFile file)
+    {
+        await using var content = file.OpenReadStream();
+        return Ok(ApiResponse<string>.Success(await _attachmentService.SaveAsync(DoctorId, content)));
+    }
+
+    [HttpGet("payments/{id:int}/attachment")]
+    [AssistantAllowed]
+    public async Task<IActionResult> GetAttachment(int id)
+    {
+        var file = await _service.OpenAttachmentAsync(DoctorId, id);
+        return file == null ? NotFound() : File(file.Content, file.ContentType);
     }
 
     [HttpDelete("payments/{id:int}")]

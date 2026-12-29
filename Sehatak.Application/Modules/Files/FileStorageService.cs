@@ -25,8 +25,9 @@ public class FileStorageService : IFileStorageService
         var header = new byte[12];
         var read = await content.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false);
         var extension = DetectExtension(header.AsSpan(0, read));
-        if (extension == null || (extension == ".webp" && !rules.AllowWebP))
-            throw new BusinessValidationException("The file isn't an allowed image type.", "FILE.INVALID_TYPE");
+        if (extension == null || (extension == ".webp" && !rules.AllowWebP) || (extension == ".pdf" && !rules.AllowPdf))
+            throw new BusinessValidationException("The file isn't an allowed type.",
+                rules.AllowPdf ? "FILE.INVALID_IMAGE_OR_PDF" : "FILE.INVALID_TYPE");
 
         var name = $"{folder}/{Guid.NewGuid():N}{extension}";
         var target = Resolve(rules.IsPrivate ? _options.PrivateRoot : _options.PublicRoot, name);
@@ -41,14 +42,28 @@ public class FileStorageService : IFileStorageService
 
     public StoredFile? OpenPrivate(string path)
     {
-        if (!path.StartsWith(PrivatePrefix, StringComparison.Ordinal)) return null;
-
-        var target = Resolve(_options.PrivateRoot, path[PrivatePrefix.Length..]);
+        var target = ResolvePrivate(path);
         if (!File.Exists(target)) return null;
 
-        var contentType = Path.GetExtension(target) == ".png" ? "image/png" : "image/jpeg";
+        var contentType = Path.GetExtension(target) switch
+        {
+            ".png" => "image/png",
+            ".pdf" => "application/pdf",
+            _ => "image/jpeg"
+        };
         return new StoredFile(File.OpenRead(target), contentType);
     }
+
+    public void DeletePrivate(string path)
+    {
+        var target = ResolvePrivate(path);
+        if (File.Exists(target)) File.Delete(target);
+    }
+
+    private string? ResolvePrivate(string path) =>
+        path.StartsWith(PrivatePrefix, StringComparison.Ordinal)
+            ? Resolve(_options.PrivateRoot, path[PrivatePrefix.Length..])
+            : null;
 
     private static string Resolve(string root, string relativePath)
     {
@@ -64,6 +79,7 @@ public class FileStorageService : IFileStorageService
         if (header.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return ".jpg";
         if (header.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return ".png";
         if (header.Length >= 12 && header.StartsWith("RIFF"u8) && header[8..].StartsWith("WEBP"u8)) return ".webp";
+        if (header.StartsWith("%PDF-"u8)) return ".pdf";
         return null;
     }
 }
