@@ -209,6 +209,25 @@ check('the gender filter works', (await call('POST', 'patients/GetWithPaging?gen
 check('the birth date is kept, and one in the future is refused', (await call('PUT', 'patients', { token: A, body: { ...renamed.data, birthDate: '1990-05-01' } })).data?.birthDate === '1990-05-01'
   && (await call('PUT', 'patients', { token: A, body: { ...renamed.data, birthDate: cairo(2) } })).key === 'PATIENT.INVALID_BIRTH_DATE');
 check("a patient can't take another one's mobile", (await call('PUT', 'patients', { token: A, body: { ...patientFile, mobile: '01155550001' } })).key === 'PATIENT.MOBILE_EXISTS');
+// ── One mobile for a family ──
+const familyMobile = '01155550020';
+const familyDate = nextDay(20, d => d !== 5);
+const family = (timeSlot, patientName, extra = {}) => clinic(A, { timeSlot, appointmentDate: familyDate, patientName, patientMobile: familyMobile, ...extra });
+const byMobile = async (token, mobile) => (await call('GET', `patients/by-mobile?mobile=${encodeURIComponent(mobile)}`, { token })).data;
+const mother = (await family('17:00:00', 'أم أحمد')).data;
+check('another name on a registered mobile is asked about', (await family('17:20:00', 'أحمد')).key === 'BOOKING.MOBILE_OF_ANOTHER_PATIENT');
+const child = (await family('17:20:00', 'أحمد', { isNewPatient: true })).data;
+check('a new patient can have the same mobile', child?.fkPatientId && child.fkPatientId !== mother.fkPatientId, child);
+check('the same name goes to that patient', (await family('17:40:00', 'أحمد')).data?.fkPatientId === child.fkPatientId);
+const chosen = (await family('18:40:00', 'اسم تاني', { fkPatientId: mother.fkPatientId })).data;
+check('a chosen patient gets the booking, whatever name was typed', chosen?.fkPatientId === mother.fkPatientId && chosen.patientName === 'أم أحمد', chosen);
+check('the mobile finds the whole family, the oldest first', (await byMobile(A, '+20 115 555 0020')).map(p => p.id).join() === `${mother.fkPatientId},${child.fkPatientId}`);
+check("another doctor can't find them or book for them", (await byMobile(B, familyMobile)).length === 0
+  && (await call('POST', 'appointments', { token: B, body: { patientName: 'أحمد', patientMobile: familyMobile, fkPatientId: child.fkPatientId, appointmentDate: familyDate,
+    fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id, timeSlot: '17:00:00', visitType: 0, bookingSource: 1 } })).status === 404);
+const childFile = (await call('GET', `patients/${child.fkPatientId}`, { token: A })).data;
+check('a patient who shares a mobile can still be edited', (await call('PUT', 'patients', { token: A, body: { ...childFile, name: 'أحمد علي' } })).data?.name === 'أحمد علي');
+
 check("another doctor can't read or edit the patient", (await call('GET', `patients/${patientFile.id}`, { token: B })).status === 404
   && (await call('PUT', 'patients', { token: B, body: { ...patientFile, name: 'سرقة' } })).status === 404);
 const saveVisit = (token, body) => call('POST', 'visits', { token, body });
@@ -242,7 +261,7 @@ else {
     (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: A })).data[0].followUp?.id].every(id => id === followUp.id));
   const again = await Promise.all(['١', '٢'].map(notes => withFollowUp({ timeSlot: '18:00:00' }, notes)));
   check('saving again books nothing new', again.every(r => r.data?.followUp?.id === followUp.id), again.map(r => r.json));
-  await clinic(A, { appointmentDate: later, timeSlot: '19:00:00' });
+  await clinic(A, { appointmentDate: later, timeSlot: '19:00:00', patientName: 'مريض معدل' });
   const refused = [await withFollowUp({ timeSlot: '19:00:00' }, 'مرفوض'), await withFollowUp({ timeSlot: '18:07:00' }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: cairo(-1) }),
     await withFollowUp({ timeSlot: null }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
   check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.TIME_REQUIRED,BOOKING.DAY_CLOSED', refused.map(r => r.json));

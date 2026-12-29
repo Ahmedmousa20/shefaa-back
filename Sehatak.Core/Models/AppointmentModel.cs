@@ -31,4 +31,7 @@ public class AppointmentModel
 
     /// <summary>Only when adding: the patient agreed to receive WhatsApp messages.</summary>
     public bool WhatsappOptIn { get; set; }
+
+    /// <summary>Only when adding: open a new file even if another patient has the same mobile.</summary>
+    public bool IsNewPatient { get; set; }
 }

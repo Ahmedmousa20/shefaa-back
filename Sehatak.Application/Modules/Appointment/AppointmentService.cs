@@ -238,8 +238,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             slot = new TimeOnly(now.Hour, now.Minute);
         }
 
-        var patient = await _patientService.GetOrCreateByMobileAsync(
-            model.PatientMobile!, model.PatientName!, branch.FkDoctorId, model.WhatsappOptIn);
+        var patient = await _patientService.GetOrCreateForBookingAsync(model, branch.FkDoctorId, isOnline);
 
         var settings = await _settingService.GetBookingSettingsAsync(branch.FkDoctorId);
         // The public page doesn't ask how the patient will pay at the clinic

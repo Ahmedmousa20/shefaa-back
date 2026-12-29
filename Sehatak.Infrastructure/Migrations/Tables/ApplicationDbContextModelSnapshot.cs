@@ -1225,7 +1225,6 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.HasKey("Id");
 
                     b.HasIndex("FkDoctorId", "Mobile")
-                        .IsUnique()
                         .HasDatabaseName("ix_patients_fk_doctor_id_mobile");
 
                     b.ToTable("patients", (string)null);

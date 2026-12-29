@@ -60,7 +60,9 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         {
             var patient = await _repository.GetForUpdateAsync(dto.Id)
                 ?? throw new NotFoundException("Patient", dto.Id);
-            if (await _repository.AnyAsync(p => p.FkDoctorId == patient.FkDoctorId && p.Id != dto.Id && p.Mobile == dto.Mobile))
+            // A family that already shares a number can be edited without changing it
+            if (patient.Mobile != dto.Mobile
+                && await _repository.AnyAsync(p => p.FkDoctorId == patient.FkDoctorId && p.Mobile == dto.Mobile))
                 throw MobileExists();
 
             _mapper.Map(dto, patient);
@@ -149,14 +151,22 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         return patient;
     }
 
-    public async Task<PatientModel> GetOrCreateByMobileAsync(string mobile, string name, int doctorId, bool whatsappOptIn)
+    public async Task<List<PatientModel>> GetByMobileAsync(string mobile, int doctorId)
+    {
+        if (!MobileNumber.TryNormalize(mobile, out var normalized))
+            throw new BusinessValidationException("Enter a valid mobile number.", "BOOKING.INVALID_MOBILE");
+
+        return _mapper.Map<List<PatientModel>>(await FindByMobileAsync(normalized, doctorId));
+    }
+
+    public async Task<PatientModel> GetOrCreateForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline)
     {
         var patient = await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            var found = await _repository.FirstOrDefaultAsync(p => p.FkDoctorId == doctorId && p.Mobile == mobile)
-                ?? await InsertAsync(name, mobile, null, doctorId);
+            var found = await FindForBookingAsync(booking, doctorId, isOnline)
+                ?? await InsertAsync(booking.PatientName!, booking.PatientMobile!, null, doctorId);
             // A booking can give the consent but not take it back: that is done in the patient's file
-            if (whatsappOptIn && !found.WhatsappOptIn)
+            if (booking.WhatsappOptIn && !found.WhatsappOptIn)
             {
                 found = (await _repository.GetByIdAsync(found.Id))!;
                 found.WhatsappOptIn = true;
@@ -166,5 +176,33 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         }, PlanLock.For(doctorId));
 
         return _mapper.Map<PatientModel>(patient);
+    }
+
+    /// <summary>Null when the booking is for a patient who isn't registered yet.</summary>
+    private async Task<Core.Entities.Patient?> FindForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline)
+    {
+        if (booking.FkPatientId > 0)
+            return await _repository.FirstOrDefaultAsync(p => p.Id == booking.FkPatientId && p.FkDoctorId == doctorId)
+                ?? throw new NotFoundException("Patient", booking.FkPatientId);
+
+        if (booking.IsNewPatient) return null;
+
+        var sameMobile = await FindByMobileAsync(booking.PatientMobile!, doctorId);
+        if (sameMobile.Count == 0) return null;
+
+        var sameName = sameMobile.FirstOrDefault(p => p.Name.Equals(booking.PatientName, StringComparison.OrdinalIgnoreCase));
+        if (sameName != null) return sameName;
+
+        // A visitor of the public page can't be asked, because that would tell them who has this number
+        if (isOnline) return sameMobile[0];
+
+        throw new ConflictException(
+            "This mobile number belongs to a patient with another name.", "BOOKING.MOBILE_OF_ANOTHER_PATIENT");
+    }
+
+    private async Task<List<Core.Entities.Patient>> FindByMobileAsync(string mobile, int doctorId)
+    {
+        var patients = await _repository.ListAsync(p => p.FkDoctorId == doctorId && p.Mobile == mobile);
+        return patients.OrderBy(p => p.Id).ToList();
     }
 }

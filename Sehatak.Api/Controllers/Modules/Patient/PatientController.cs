@@ -6,6 +6,7 @@ using Sehatak.Application.Modules.Patient;
 using Sehatak.Core.Enums;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
+using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Controllers.Modules.Patient;
 
@@ -30,6 +31,10 @@ public class PatientController : GenericBaseController<Core.Entities.Patient, Pa
     [HttpPost]
     public override async Task<IActionResult> Post([FromBody] PatientModel dto) =>
         Ok(await _patientService.CreateAsync(dto, GetDoctorId()));
+
+    [HttpGet("by-mobile")]
+    public async Task<IActionResult> GetByMobile([FromQuery] string mobile) =>
+        Ok(ApiResponse<List<PatientModel>>.Success(await _patientService.GetByMobileAsync(mobile, GetDoctorId())));
 
     [Authorize(Roles = nameof(UserRole.Doctor))]
     [HttpDelete("{id}")]
