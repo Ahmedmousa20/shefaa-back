@@ -34,6 +34,10 @@ public class Appointment : TransactionEntityBase
     [Column("payment_status")]
     public int PaymentStatus { get; set; } // 0=Unpaid, 1=Paid
 
+    /// <summary>The day the fee was collected. Null while it's unpaid.</summary>
+    [Column("fee_paid_on")]
+    public DateOnly? FeePaidOn { get; set; }
+
     [Column("status")]
     public int Status { get; set; } // 0=Pending, 1=Confirmed, 2=CheckedIn, 3=WithDoctor, 4=Completed, 5=Cancelled, 6=NoShow
 

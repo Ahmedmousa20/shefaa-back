@@ -63,6 +63,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("fee_amount");
 
+                    b.Property<DateOnly?>("FeePaidOn")
+                        .HasColumnType("date")
+                        .HasColumnName("fee_paid_on");
+
                     b.Property<int>("FkBranchId")
                         .HasColumnType("integer")
                         .HasColumnName("fk_branch_id");
@@ -392,6 +396,70 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasDatabaseName("ix_branches_fk_doctor_id");
 
                     b.ToTable("branches", (string)null);
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.ChargePayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<int>("FkChargeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_charge_id");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("payment_date");
+
+                    b.Property<int>("PaymentMethod")
+                        .HasColumnType("integer")
+                        .HasColumnName("payment_method");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkChargeId")
+                        .HasDatabaseName("ix_charge_payments_fk_charge_id");
+
+                    b.HasIndex("PaymentDate")
+                        .HasDatabaseName("ix_charge_payments_payment_date");
+
+                    b.ToTable("charge_payments");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.DemoRequest", b =>
@@ -1228,6 +1296,76 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasDatabaseName("ix_patients_fk_doctor_id_mobile");
 
                     b.ToTable("patients", (string)null);
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PatientCharge", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("ChargeDate")
+                        .HasColumnType("date")
+                        .HasColumnName("charge_date");
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int>("FkPatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_patient_id");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkPatientId")
+                        .HasDatabaseName("ix_patient_charges_fk_patient_id");
+
+                    b.HasIndex("FkDoctorId", "ChargeDate")
+                        .HasDatabaseName("ix_patient_charges_fk_doctor_id_charge_date");
+
+                    b.ToTable("patient_charges");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.PatientChronicDisease", b =>
@@ -2160,6 +2298,18 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Doctor");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.ChargePayment", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.PatientCharge", "Charge")
+                        .WithMany("Payments")
+                        .HasForeignKey("FkChargeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_charge_payments_patient_charges_fk_charge_id");
+
+                    b.Navigation("Charge");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Doctor", b =>
                 {
                     b.HasOne("Sehatak.Core.Entities.Lookup.Specialty", "Specialty")
@@ -2276,6 +2426,27 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasConstraintName("fk_patients_doctors_fk_doctor_id");
 
                     b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PatientCharge", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_charges_doctors_fk_doctor_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Patient", "Patient")
+                        .WithMany("Charges")
+                        .HasForeignKey("FkPatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_charges_patients_fk_patient_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.PatientChronicDisease", b =>
@@ -2581,9 +2752,16 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                 {
                     b.Navigation("Appointments");
 
+                    b.Navigation("Charges");
+
                     b.Navigation("ChronicDiseases");
 
                     b.Navigation("Visits");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PatientCharge", b =>
+                {
+                    b.Navigation("Payments");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.Prescription", b =>

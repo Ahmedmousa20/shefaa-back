@@ -182,7 +182,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             throw new BusinessValidationException(
                 "A cancelled or missed appointment has no fee to collect.", "BOOKING.INVALID_TRANSITION");
 
-        appointment.PaymentStatus = (int)PaymentStatus.Paid;
+        SetPaymentStatus(appointment, PaymentStatus.Paid);
         await _repository.SaveChangesAsync();
     }
 
@@ -275,12 +275,12 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             VisitType = (int)model.VisitType,
             BookingSource = (int)model.BookingSource,
             PaymentMethod = (int)model.PaymentMethod,
-            PaymentStatus = isOnline ? (int)PaymentStatus.Unpaid : (int)model.PaymentStatus,
             Status = (int)(isConfirmed ? AppointmentStatus.Confirmed : AppointmentStatus.Pending),
             IsUrgent = !isOnline && model.IsUrgent,
             Notes = model.Notes,
             FeeAmount = GetFee(branch, model.VisitType)
         };
+        SetPaymentStatus(appointment, isOnline ? PaymentStatus.Unpaid : model.PaymentStatus);
 
         await _repository.AddAsync(appointment);
         await _repository.SaveChangesAsync();
@@ -417,9 +417,17 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
     private static void ApplyDetails(Core.Entities.Appointment appointment, AppointmentModel dto)
     {
         appointment.PaymentMethod = (int)dto.PaymentMethod;
-        appointment.PaymentStatus = (int)dto.PaymentStatus;
+        SetPaymentStatus(appointment, dto.PaymentStatus);
         appointment.IsUrgent = dto.IsUrgent;
         appointment.Notes = dto.Notes;
+    }
+
+    /// <summary>Keeps the day the fee was collected, so it counts in the accounts of that day.</summary>
+    private static void SetPaymentStatus(Core.Entities.Appointment appointment, PaymentStatus status)
+    {
+        appointment.PaymentStatus = (int)status;
+        if (status == PaymentStatus.Unpaid) appointment.FeePaidOn = null;
+        else appointment.FeePaidOn ??= ClinicClock.Today;
     }
 
     // ── Rules ──

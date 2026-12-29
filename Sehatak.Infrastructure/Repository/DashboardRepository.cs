@@ -77,18 +77,6 @@ public class DashboardRepository(ApplicationDbContext context) : IDashboardRepos
         return months.Select(m => new DashboardPointModel { Date = new DateOnly(m.Year, m.Month, 1), Value = m.Count }).ToList();
     }
 
-    public async Task<List<DashboardPointModel>> GetRevenueByMonthAsync(int doctorId, DateOnly from, DateOnly before)
-    {
-        var months = await Appointments(doctorId)
-            .Where(a => a.AppointmentDate >= from && a.AppointmentDate < before
-                && a.PaymentStatus == (int)PaymentStatus.Paid)
-            .GroupBy(a => new { a.AppointmentDate.Year, a.AppointmentDate.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Amount = g.Sum(a => a.FeeAmount ?? 0) })
-            .ToListAsync();
-
-        return months.Select(m => new DashboardPointModel { Date = new DateOnly(m.Year, m.Month, 1), Value = m.Amount }).ToList();
-    }
-
     public async Task<(List<Appointment> Nearest, int Count)> GetPendingOnlineAsync(int doctorId, DateOnly from, int take)
     {
         var pending = Appointments(doctorId).Where(a => a.Status == (int)AppointmentStatus.Pending

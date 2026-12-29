@@ -63,6 +63,13 @@ public class ApplicationDbContext(
 
     #endregion
 
+    #region Accounts
+
+    public DbSet<PatientCharge> PatientCharges => Set<PatientCharge>();
+    public DbSet<ChargePayment> ChargePayments => Set<ChargePayment>();
+
+    #endregion
+
     #region Team & Subscription
 
     public DbSet<Assistant> Assistants => Set<Assistant>();
@@ -127,6 +134,8 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new SubscriptionPlanConfiguration());
         modelBuilder.ApplyConfiguration(new DrugConfiguration());
         modelBuilder.ApplyConfiguration(new PrescriptionItemConfiguration());
+        modelBuilder.ApplyConfiguration(new PatientChargeConfiguration());
+        modelBuilder.ApplyConfiguration(new ChargePaymentConfiguration());
 
         // Lookup schema
         modelBuilder.Entity<Specialty>().ToTable("specialties", "lookup");
@@ -194,6 +203,8 @@ public class ApplicationDbContext(
         modelBuilder.Entity<Appointment>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<Visit>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<Prescription>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<PatientCharge>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<ChargePayment>().HasQueryFilter(e => CurrentDoctorId == null || e.Charge!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<Assistant>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<Subscription>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<RefreshToken>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);

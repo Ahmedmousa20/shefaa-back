@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Sehatak.Application.Mapping;
+using Sehatak.Application.Modules.Account;
 using Sehatak.Application.Modules.Admin;
 using Sehatak.Application.Modules.Appointment;
 using Sehatak.Application.Modules.Assistant;
@@ -45,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<IPatientRepository, PatientRepository>();
+        services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IVisitRepository, VisitRepository>();
         services.AddScoped<IDrugRepository, DrugRepository>();
@@ -66,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IPatientService, PatientService>();
         services.AddScoped<IAppointmentService, AppointmentService>();
         services.AddScoped<IVisitService, VisitService>();
+        services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IPrescriptionService, PrescriptionService>();
         AddDrugs(services, configuration);
         services.AddScoped<IAssistantService, AssistantService>();

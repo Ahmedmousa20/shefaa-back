@@ -39,4 +39,5 @@ public class Patient : TransactionEntityBase
     public ICollection<PatientChronicDisease> ChronicDiseases { get; set; } = new List<PatientChronicDisease>();
     public ICollection<Appointment> Appointments { get; set; } = new List<Appointment>();
     public ICollection<Visit> Visits { get; set; } = new List<Visit>();
+    public ICollection<PatientCharge> Charges { get; set; } = new List<PatientCharge>();
 }

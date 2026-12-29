@@ -10,6 +10,7 @@ namespace Sehatak.Application.Modules.Dashboard;
 public class DashboardService(
     IDashboardRepository dashboardRepository,
     IAppointmentRepository appointmentRepository,
+    IAccountRepository accountRepository,
     IMapper mapper) : IDashboardService
 {
     private const int TrendDays = 14;
@@ -43,14 +44,23 @@ public class DashboardService(
         bookings.Daily = FillGaps(days, await dashboardRepository.GetBookingsByDayAsync(doctorId, firstDay));
         bookings.Monthly = FillGaps(months, await dashboardRepository.GetBookingsByMonthAsync(doctorId, firstMonth));
 
-        var revenue = FillGaps(months,
-            await dashboardRepository.GetRevenueByMonthAsync(doctorId, firstMonth, monthStart.AddMonths(1)));
+        var moneyDays = await accountRepository.GetDaysAsync(doctorId, firstMonth, today);
+        var revenue = FillGaps(months, moneyDays
+            .GroupBy(d => new DateOnly(d.Date.Year, d.Date.Month, 1))
+            .Select(g => new DashboardPointModel { Date = g.Key, Value = g.Sum(d => d.Received) })
+            .ToList());
+        var otherCharges = (await accountRepository.GetChargesOfDayAsync(doctorId, today)).Where(c => c.ChargeId != null);
+
+        var todaySummary = Summarize(todays, upcoming.Count);
+        todaySummary.Collected = moneyDays.FirstOrDefault(d => d.Date == today)?.Received ?? 0;
+        todaySummary.Uncollected += otherCharges.Sum(c => c.Remaining);
+
         var (pending, pendingCount) = await dashboardRepository.GetPendingOnlineAsync(doctorId, today, ListSize);
         var (remindersLast24Hours, sentThisMonth) = await dashboardRepository.GetMessagesAsync(doctorId, monthStart);
 
         return new DashboardOverviewModel
         {
-            Today = Summarize(todays, upcoming.Count),
+            Today = todaySummary,
             Patients = await dashboardRepository.GetPatientsAsync(doctorId, monthStart),
             Bookings = bookings,
             Revenue = new DashboardRevenueModel
@@ -84,7 +94,6 @@ public class DashboardService(
             Completed = active.Count(a => a.Status == (int)AppointmentStatus.Completed),
             Remaining = remaining,
             Waiting = active.Count(a => a.Status == (int)AppointmentStatus.CheckedIn),
-            Collected = todays.Where(a => a.PaymentStatus == (int)PaymentStatus.Paid).Sum(a => a.FeeAmount ?? 0),
             Uncollected = active.Where(a => a.PaymentStatus == (int)PaymentStatus.Unpaid).Sum(a => a.FeeAmount ?? 0)
         };
     }

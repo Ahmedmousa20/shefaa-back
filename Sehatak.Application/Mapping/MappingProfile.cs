@@ -80,6 +80,7 @@ public class MappingProfile : Profile
             .ForMember(d => d.Branch, opt => opt.Ignore())
             .ForMember(d => d.Doctor, opt => opt.Ignore())
             .ForMember(d => d.FkSourceAppointmentId, opt => opt.Ignore())
+            .ForMember(d => d.FeePaidOn, opt => opt.Ignore())
             .ForMember(d => d.SourceAppointment, opt => opt.Ignore())
             .ForMember(d => d.FollowUps, opt => opt.Ignore());
 
