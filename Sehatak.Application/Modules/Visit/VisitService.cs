@@ -1,6 +1,9 @@
 using AutoMapper;
 using Sehatak.Application.Generic;
 using Sehatak.Application.Modules.Appointment;
+using Sehatak.Application.Modules.Drug;
+using Sehatak.Application.Modules.Prescription;
+using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
@@ -14,21 +17,26 @@ namespace Sehatak.Application.Modules.Visit;
 public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVisitRepository, BaseFilterParams>, IVisitService
 {
     private const int MaxTextLength = 5000;
+    private const int MaxRequests = 50;
+    private const int MaxRequestLength = 200;
 
     private readonly IAppointmentRepository _appointmentRepo;
     private readonly IAppointmentService _appointmentService;
+    private readonly IDrugService _drugService;
     private readonly IUnitOfWork _unitOfWork;
 
     public VisitService(
         IVisitRepository repository,
         IAppointmentRepository appointmentRepo,
         IAppointmentService appointmentService,
+        IDrugService drugService,
         IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
     {
         _appointmentRepo = appointmentRepo;
         _appointmentService = appointmentService;
+        _drugService = drugService;
         _unitOfWork = unitOfWork;
     }
 
@@ -47,13 +55,16 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
     public async Task<VisitModel> SaveAsync(VisitModel model)
     {
         var notes = Clean(model.Notes);
-        var content = Clean(model.Prescription?.Content);
-        if (notes == null && content == null)
-            throw new BusinessValidationException("Write the notes or a prescription.", "VISIT.EMPTY");
+        var requests = CleanRequests(model.Requests);
+        if (notes == null && requests.Count == 0 && model.Prescription == null)
+            throw new BusinessValidationException("Write the notes, a prescription or a request.", "VISIT.EMPTY");
 
-        var branding = model.Prescription?.BrandingType ?? PrescriptionBranding.Doctor;
-        if (!Enum.IsDefined(branding))
-            throw new BusinessValidationException("Unknown prescription branding.");
+        if (model.Prescription != null)
+        {
+            if (!Enum.IsDefined(model.Prescription.BrandingType))
+                throw new BusinessValidationException("Unknown prescription branding.");
+            PrescriptionRules.Validate(model.Prescription.Items);
+        }
 
         var appointmentId = model.FkAppointmentId ?? 0;
         var appointment = await _appointmentRepo.FirstOrDefaultAsync(a => a.Id == appointmentId)
@@ -79,7 +90,9 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             }
 
             stored.Notes = notes;
-            SetPrescription(stored, content, branding);
+            SetRequests(stored, requests);
+            await SetPrescriptionAsync(stored, model.Prescription,
+                visitEnded: (AppointmentStatus)appointment.Status == AppointmentStatus.Completed);
             await _repository.SaveChangesAsync();
 
             var followUp = await _appointmentService.SaveFollowUpAsync(appointment, model.FollowUp);
@@ -89,15 +102,22 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
         }, $"visit:{appointmentId}");
     }
 
-    // One prescription for each visit; clearing its text removes it
-    private static void SetPrescription(Core.Entities.Visit visit, string? content, PrescriptionBranding branding)
+    // One prescription for each visit; saving the visit without it removes it
+    private async Task SetPrescriptionAsync(Core.Entities.Visit visit, PrescriptionModel? model, bool visitEnded)
     {
         var prescription = visit.Prescriptions.MaxBy(p => p.Id);
-        if (content == null)
+        if (model == null)
         {
-            if (prescription != null) visit.Prescriptions.Remove(prescription);
+            // An old prescription, written as text, can't be changed here
+            if (prescription == null || prescription.Content != null) return;
+            if (visitEnded)
+                throw new BusinessValidationException(
+                    "A prescription can't be removed after the visit has ended.", "PRESCRIPTION.CANNOT_REMOVE");
+            visit.Prescriptions.Remove(prescription);
             return;
         }
+
+        PrescriptionRules.EnsureNotEmpty(model.Items.Count, photosCount: 0);
 
         if (prescription == null)
         {
@@ -105,8 +125,42 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             visit.Prescriptions.Add(prescription);
         }
 
-        prescription.Content = content;
-        prescription.BrandingType = (int)branding;
+        // A typed name joins the doctor's own drugs, to be suggested next time
+        foreach (var item in model.Items.Where(i => i.FkDrugId == null))
+            item.FkDrugId = await _drugService.GetOrAddOwnAsync(item.DrugName, visit.FkDoctorId);
+
+        prescription.BrandingType = (int)model.BrandingType;
+        PrescriptionRules.SetItems(prescription, model.Items, visitEnded);
+    }
+
+    private static void SetRequests(Core.Entities.Visit visit, List<VisitRequestModel> requests)
+    {
+        visit.Requests.Clear();
+        foreach (var request in requests)
+        {
+            visit.Requests.Add(new VisitRequest
+            {
+                RequestType = (int)request.RequestType,
+                Name = request.Name,
+                SortOrder = visit.Requests.Count
+            });
+        }
+    }
+
+    private static List<VisitRequestModel> CleanRequests(List<VisitRequestModel> requests)
+    {
+        var cleaned = requests
+            .Where(r => !string.IsNullOrWhiteSpace(r.Name))
+            .Select(r => new VisitRequestModel { RequestType = r.RequestType, Name = r.Name.Trim() })
+            .DistinctBy(r => (r.RequestType, r.Name))
+            .ToList();
+
+        if (cleaned.Any(r => !Enum.IsDefined(r.RequestType)))
+            throw new BusinessValidationException("Unknown request type.");
+        if (cleaned.Count > MaxRequests || cleaned.Any(r => r.Name.Length > MaxRequestLength))
+            throw new BusinessValidationException(
+                $"Up to {MaxRequests} requests of {MaxRequestLength} characters each.", "VISIT.REQUESTS_TOO_LONG");
+        return cleaned;
     }
 
     private static string? Clean(string? text)

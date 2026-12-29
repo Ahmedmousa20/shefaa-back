@@ -16,8 +16,9 @@ public class Prescription : TransactionEntityBase
     [Column("fk_doctor_id")]
     public int FkDoctorId { get; set; }
 
+    /// <summary>The free text of prescriptions written before they had items. Nothing writes it any more.</summary>
     [Column("content")]
-    public string Content { get; set; } = null!;
+    public string? Content { get; set; }
 
     [Column("branding_type")]
     public int BrandingType { get; set; } // 0=Sehatak, 1=Doctor
@@ -31,4 +32,7 @@ public class Prescription : TransactionEntityBase
 
     [ForeignKey("FkDoctorId")]
     public Doctor? Doctor { get; set; }
+
+    public ICollection<PrescriptionItem> Items { get; set; } = new List<PrescriptionItem>();
+    public ICollection<PrescriptionChange> Changes { get; set; } = new List<PrescriptionChange>();
 }

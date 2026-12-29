@@ -3,6 +3,7 @@ using Sehatak.Api.Controllers.GenericBase;
 using Sehatak.Application.Modules.Prescription;
 using Sehatak.Core.FilterParams;
 using Sehatak.Core.Models;
+using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Controllers.Modules.Prescription;
 
@@ -11,6 +12,10 @@ namespace Sehatak.Api.Controllers.Modules.Prescription;
 public class PrescriptionController : GenericBaseController<Core.Entities.Prescription, PrescriptionModel, IPrescriptionService, BaseFilterParams>
 {
     public PrescriptionController(IPrescriptionService service) : base(service) { }
+
+    [HttpGet("{id}/changes")]
+    public async Task<IActionResult> GetChanges(int id) =>
+        Ok(ApiResponse<IEnumerable<PrescriptionChangeModel>>.Success(await _service.GetChangesAsync(id)));
 
     [HttpPost]
     public override Task<IActionResult> Post([FromBody] PrescriptionModel dto) => Task.FromResult<IActionResult>(Forbid());
