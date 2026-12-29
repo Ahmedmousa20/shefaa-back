@@ -4,25 +4,33 @@ using Sehatak.Core.Models;
 namespace Sehatak.Infrastructure.Repository;
 
 /// <summary>
-/// The only place that reads medical data of other doctors. Everything starts from a patient of the signed-in
-/// doctor, and reaches only patients of other doctors who have the same mobile now.
+/// The only place that reads medical data of other doctors. The caller gives the patients: the doctor's own, and
+/// those who GetConfirmedIdsAsync returns.
 /// </summary>
 public interface ISharedRecordRepository
 {
-    /// <summary>The patients with the same mobile who have something to show.</summary>
+    /// <summary>The patients of other doctors with the same mobile who have something to show.</summary>
     Task<List<SharedPersonModel>> GetPeopleAsync(Patient patient);
 
     /// <summary>Replaces the people that the doctor confirmed.</summary>
     Task SaveConfirmedAsync(Patient patient, List<int> otherPatientIds);
 
-    /// <summary>Reads the ended visits and the documents of the confirmed people, and logs that the doctor opened them.</summary>
-    Task<SharedRecordModel> OpenAsync(Patient patient);
+    /// <summary>Whom the doctor confirmed as this patient, while they still have the same mobile.</summary>
+    Task<List<int>> GetConfirmedIdsAsync(Patient patient);
 
-    /// <summary>The doctor whose folder holds a prescription photo of a confirmed person.</summary>
-    Task<int?> FindPhotoOwnerAsync(Patient patient, string fileName);
+    /// <summary>Logs that the doctor opened the records of these patients of other doctors.</summary>
+    Task LogViewsAsync(Patient patient, List<int> otherPatientIds);
 
-    /// <summary>The doctor whose folder holds a document file of a confirmed person.</summary>
-    Task<int?> FindDocumentOwnerAsync(Patient patient, string fileName);
+    /// <summary>The ended visits, newest first.</summary>
+    Task<List<SharedVisitModel>> GetVisitsAsync(List<int> patientIds);
+
+    Task<List<SharedDocumentModel>> GetDocumentsAsync(List<int> patientIds);
+
+    /// <summary>The doctor whose folder holds a prescription photo of these patients.</summary>
+    Task<int?> FindPhotoOwnerAsync(List<int> patientIds, string fileName);
+
+    /// <summary>The doctor whose folder holds a document file of these patients.</summary>
+    Task<int?> FindDocumentOwnerAsync(List<int> patientIds, string fileName);
 
     Task<SpecialtyNameModel> GetSpecialtyAsync(int doctorId);
 }

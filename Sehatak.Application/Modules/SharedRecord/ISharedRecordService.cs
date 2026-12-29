@@ -9,6 +9,9 @@ public interface ISharedRecordService
     /// <summary>Patients of other doctors with the same mobile. The doctor says which of them are the same person.</summary>
     Task<List<SharedPersonModel>> GetPeopleAsync(int patientId);
 
+    /// <summary>Empty when sharing is off.</summary>
+    Task<List<int>> GetConfirmedIdsAsync(Core.Entities.Patient patient);
+
     Task ConfirmPeopleAsync(int patientId, List<int> otherPatientIds);
 
     /// <summary>The visits and documents of the confirmed people. Each call is logged.</summary>

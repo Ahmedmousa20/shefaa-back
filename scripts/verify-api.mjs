@@ -562,10 +562,30 @@ else {
       && (await fileStatus('photos', late, B, stranger)) === 404 && (await openPhoto(late, B)) === 404 && (await openPaper(paperOfA.data.files[0], B)) === 404);
     check('it can only be read', (await saveVisit(B, { fkAppointmentId: id, notes: 'x' })).status === 404 && (await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: B })).status === 404);
     check('a doctor can’t open it through a patient of another doctor', (await shared('GET', '', undefined, A)).status === 404 && (await shared('GET', '/people', undefined, A)).status === 404);
+
+    // The QR code of B's patient. Nobody is signed in on its page.
+    const linkOf = (patient, token, path = '') => call(path ? 'POST' : 'GET', `patients/${patient}/access-link${path}`, { token });
+    const openLink = (token, path = '') => call('GET', `public/patient-records/${token}${path}`);
+    const token1 = (await linkOf(mine, B)).data;
+    check('the doctor gets the same link each time, another doctor gets none', /^[0-9a-f]{32}$/.test(token1) && (await linkOf(mine, B)).data === token1 && (await linkOf(mine, A)).status === 404);
+    const page = (await openLink(token1)).data;
+    check('the link opens the record, with the doctor who printed it first', page?.doctors[0].name === (await call('GET', 'doctors/me', { token: B })).data.displayName && page.doctors[1]?.name === a.body.displayName
+      && page.doctors[1].visits.some(v => v.fkAppointmentId === id), page);
+    check('without a diagnosis, notes, a mobile or money', page.doctors.every(d => d.visits.every(v => !('notes' in v)) && d.documents.every(x => !('notes' in x)))
+      && !/mobile|fee|amount|assistant|chronic/i.test(JSON.stringify(page)) && !JSON.stringify(page).includes(sameMobile));
+    check('its files open with the link only', (await openLink(token1, `/photos?name=${late}`)).status === 200 && (await openLink(token1, `/documents?name=${paperOfA.data.files[0]}`)).status === 200);
+    const strangerLink = (await linkOf(stranger, B)).data;
+    const strangerPage = (await openLink(strangerLink)).data;
+    check('the link of another patient shows only them', strangerPage.doctors.length === 1 && strangerPage.doctors[0].visits.length === 0 && (await openLink(strangerLink, `/photos?name=${late}`)).status === 404);
+    const token2 = (await linkOf(mine, B, '/regenerate')).data;
+    check('a new link stops the old one', token2 !== token1 && (await openLink(token1)).status === 404 && (await openLink(token1, `/photos?name=${late}`)).status === 404 && (await openLink(token2)).status === 200);
+    check('a made-up link opens nothing', (await openLink('0'.repeat(32))).status === 404 && (await openLink('x')).status === 404);
+
     await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: A });
     check('a deleted document stops showing', !(await shared()).data.documents.some(d => d.id === paperOfA.data.id) && (await fileStatus('documents', paperOfA.data.files[0])) === 404);
     await shared('PUT', '/people', []);
-    check('the doctor can take the confirmation back', (await shared()).data.visits.length === 0);
+    check('the doctor can take the confirmation back', (await shared()).data.visits.length === 0
+      && (await openLink(token2)).data.doctors.length === 1 && (await openLink(token2, `/photos?name=${late}`)).status === 404);
   }
 }
 
@@ -602,6 +622,7 @@ const assistantPaper = await addPaper({ files: [(await documentFile(S)).data] },
 check('assistant adds a document in their name, sees it, and can’t delete it', (await papersOf(S))[0]?.assistantName === assistantBody.name
   && (await openPaper((await papersOf(S))[0].files[0], S)) === 200 && (await call('DELETE', `medical-documents/${assistantPaper.data.id}`, { token: S })).status === 403
   && (await call('PUT', `medical-documents/${assistantPaper.data.id}`, { token: S, body: paper })).status === 403);
+check('assistant is refused the QR link', (await call('GET', `patients/${paper.fkPatientId}/access-link`, { token: S })).status === 403);
 check('assistant is refused the shared record', (await call('GET', `patients/${paper.fkPatientId}/shared-record`, { token: S })).status === 403
   && (await call('GET', `patients/${paper.fkPatientId}/shared-record/people`, { token: S })).status === 403);
 check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);

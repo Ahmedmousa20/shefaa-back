@@ -21,6 +21,9 @@ public class SharedRecordService(
         return IsEnabled ? await repository.GetPeopleAsync(patient) : [];
     }
 
+    public async Task<List<int>> GetConfirmedIdsAsync(Core.Entities.Patient patient) =>
+        IsEnabled ? await repository.GetConfirmedIdsAsync(patient) : [];
+
     public async Task ConfirmPeopleAsync(int patientId, List<int> otherPatientIds)
     {
         var people = await GetPeopleAsync(patientId);
@@ -33,22 +36,29 @@ public class SharedRecordService(
     public async Task<SharedRecordModel> OpenAsync(int doctorId, int patientId)
     {
         var patient = await GetPatientAsync(patientId);
-        var record = IsEnabled ? await repository.OpenAsync(patient) : new SharedRecordModel();
-        record.OwnSpecialty = await repository.GetSpecialtyAsync(doctorId);
-        return record;
+        var people = await GetConfirmedIdsAsync(patient);
+        // Logged first, so that nothing is shown without it
+        await repository.LogViewsAsync(patient, people);
+
+        return new SharedRecordModel
+        {
+            OwnSpecialty = await repository.GetSpecialtyAsync(doctorId),
+            Visits = await repository.GetVisitsAsync(people),
+            Documents = await repository.GetDocumentsAsync(people)
+        };
     }
 
     public async Task<StoredFile?> OpenPhotoAsync(int patientId, string fileName)
     {
-        var patient = await GetPatientAsync(patientId);
-        var owner = IsEnabled ? await repository.FindPhotoOwnerAsync(patient, fileName) : null;
+        var people = await GetConfirmedIdsAsync(await GetPatientAsync(patientId));
+        var owner = await repository.FindPhotoOwnerAsync(people, fileName);
         return owner == null ? null : files.Open(ClinicFolders.Medical, owner.Value, fileName);
     }
 
     public async Task<StoredFile?> OpenDocumentFileAsync(int patientId, string fileName)
     {
-        var patient = await GetPatientAsync(patientId);
-        var owner = IsEnabled ? await repository.FindDocumentOwnerAsync(patient, fileName) : null;
+        var people = await GetConfirmedIdsAsync(await GetPatientAsync(patientId));
+        var owner = await repository.FindDocumentOwnerAsync(people, fileName);
         return owner == null ? null : files.Open(ClinicFolders.Documents, owner.Value, fileName);
     }
 

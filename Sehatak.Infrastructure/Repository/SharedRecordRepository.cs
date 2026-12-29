@@ -34,72 +34,74 @@ public class SharedRecordRepository(ApplicationDbContext context) : ISharedRecor
         await context.SaveChangesAsync();
     }
 
-    public async Task<SharedRecordModel> OpenAsync(Patient patient)
-    {
-        var people = await Confirmed(patient).Select(p => p.Id).ToListAsync();
-        if (people.Count == 0) return new SharedRecordModel();
+    public Task<List<int>> GetConfirmedIdsAsync(Patient patient) =>
+        SameMobile(patient)
+            .Where(p => context.SharedRecordLinks.Any(l => l.FkPatientId == patient.Id && l.OtherPatientId == p.Id))
+            .Select(p => p.Id)
+            .ToListAsync();
 
-        // Logged first, so that nothing is shown without it
-        context.AddRange(people.Select(id => new SharedRecordView
+    public Task LogViewsAsync(Patient patient, List<int> otherPatientIds)
+    {
+        context.AddRange(otherPatientIds.Select(id => new SharedRecordView
         {
             FkDoctorId = patient.FkDoctorId, PatientId = patient.Id, OtherPatientId = id
         }));
-        await context.SaveChangesAsync();
-
-        return new SharedRecordModel
-        {
-            Visits = await SharedVisits()
-                .Where(v => people.Contains(v.FkPatientId))
-                .OrderByDescending(v => v.VisitDate)
-                .Select(v => new SharedVisitModel
-                {
-                    FkAppointmentId = v.FkAppointmentId!.Value,
-                    Specialty = new SpecialtyNameModel { Id = v.Doctor!.FkSpecialtyId, Name = v.Doctor.Specialty!.Name, NameAr = v.Doctor.Specialty.NameAr },
-                    VisitDate = v.VisitDate,
-                    VisitType = (VisitType)v.Appointment!.VisitType,
-                    Notes = v.Notes,
-                    Prescription = v.Prescriptions.OrderByDescending(p => p.Id)
-                        .Select(p => new SharedPrescriptionModel
-                        {
-                            Content = p.Content,
-                            Items = p.Items.OrderBy(i => i.SortOrder)
-                                .Select(i => new SharedPrescriptionItemModel { DrugName = i.DrugNameSnapshot, Instructions = i.Instructions, Notes = i.Notes })
-                                .ToList(),
-                            Photos = p.Photos
-                        })
-                        .FirstOrDefault(),
-                    Requests = v.Requests.OrderBy(r => r.SortOrder)
-                        .Select(r => new VisitRequestModel { RequestType = (VisitRequestType)r.RequestType, Name = r.Name })
-                        .ToList()
-                })
-                .ToListAsync(),
-            Documents = await SharedDocuments()
-                .Where(d => people.Contains(d.FkPatientId))
-                .OrderByDescending(d => d.DocumentDate)
-                .Select(d => new SharedDocumentModel
-                {
-                    Id = d.Id,
-                    FkAppointmentId = d.FkAppointmentId,
-                    Specialty = new SpecialtyNameModel { Id = d.Doctor!.FkSpecialtyId, Name = d.Doctor.Specialty!.Name, NameAr = d.Doctor.Specialty.NameAr },
-                    DocumentType = (MedicalDocumentType)d.DocumentType,
-                    Title = d.Title,
-                    DocumentDate = d.DocumentDate,
-                    Notes = d.Notes,
-                    Files = d.Files
-                })
-                .ToListAsync()
-        };
+        return context.SaveChangesAsync();
     }
 
-    public Task<int?> FindPhotoOwnerAsync(Patient patient, string fileName) =>
+    public Task<List<SharedVisitModel>> GetVisitsAsync(List<int> patientIds) =>
         SharedVisits()
-            .Where(v => Confirmed(patient).Any(p => p.Id == v.FkPatientId) && v.Prescriptions.Any(p => p.Photos.Contains(fileName)))
+            .Where(v => patientIds.Contains(v.FkPatientId))
+            .OrderByDescending(v => v.VisitDate)
+            .Select(v => new SharedVisitModel
+            {
+                FkAppointmentId = v.FkAppointmentId!.Value,
+                Specialty = new SpecialtyNameModel { Id = v.Doctor!.FkSpecialtyId, Name = v.Doctor.Specialty!.Name, NameAr = v.Doctor.Specialty.NameAr },
+                VisitDate = v.VisitDate,
+                VisitType = (VisitType)v.Appointment!.VisitType,
+                Notes = v.Notes,
+                Prescription = v.Prescriptions.OrderByDescending(p => p.Id)
+                    .Select(p => new SharedPrescriptionModel
+                    {
+                        Content = p.Content,
+                        Items = p.Items.OrderBy(i => i.SortOrder)
+                            .Select(i => new SharedPrescriptionItemModel { DrugName = i.DrugNameSnapshot, Instructions = i.Instructions, Notes = i.Notes })
+                            .ToList(),
+                        Photos = p.Photos
+                    })
+                    .FirstOrDefault(),
+                Requests = v.Requests.OrderBy(r => r.SortOrder)
+                    .Select(r => new VisitRequestModel { RequestType = (VisitRequestType)r.RequestType, Name = r.Name })
+                    .ToList()
+            })
+            .ToListAsync();
+
+    public Task<List<SharedDocumentModel>> GetDocumentsAsync(List<int> patientIds) =>
+        SharedDocuments()
+            .Where(d => patientIds.Contains(d.FkPatientId))
+            .OrderByDescending(d => d.DocumentDate)
+            .Select(d => new SharedDocumentModel
+            {
+                Id = d.Id,
+                FkAppointmentId = d.FkAppointmentId,
+                Specialty = new SpecialtyNameModel { Id = d.Doctor!.FkSpecialtyId, Name = d.Doctor.Specialty!.Name, NameAr = d.Doctor.Specialty.NameAr },
+                DocumentType = (MedicalDocumentType)d.DocumentType,
+                Title = d.Title,
+                DocumentDate = d.DocumentDate,
+                Notes = d.Notes,
+                Files = d.Files
+            })
+            .ToListAsync();
+
+    public Task<int?> FindPhotoOwnerAsync(List<int> patientIds, string fileName) =>
+        SharedVisits()
+            .Where(v => patientIds.Contains(v.FkPatientId) && v.Prescriptions.Any(p => p.Photos.Contains(fileName)))
             .Select(v => (int?)v.FkDoctorId)
             .FirstOrDefaultAsync();
 
-    public Task<int?> FindDocumentOwnerAsync(Patient patient, string fileName) =>
+    public Task<int?> FindDocumentOwnerAsync(List<int> patientIds, string fileName) =>
         SharedDocuments()
-            .Where(d => Confirmed(patient).Any(p => p.Id == d.FkPatientId) && d.Files.Contains(fileName))
+            .Where(d => patientIds.Contains(d.FkPatientId) && d.Files.Contains(fileName))
             .Select(d => (int?)d.FkDoctorId)
             .FirstOrDefaultAsync();
 
@@ -115,10 +117,7 @@ public class SharedRecordRepository(ApplicationDbContext context) : ISharedRecor
         context.Patients.IgnoreQueryFilters().AsNoTracking()
             .Where(p => p.Mobile == patient.Mobile && p.FkDoctorId != patient.FkDoctorId);
 
-    private IQueryable<Patient> Confirmed(Patient patient) =>
-        SameMobile(patient).Where(p => context.SharedRecordLinks.Any(l => l.FkPatientId == patient.Id && l.OtherPatientId == p.Id));
-
-    // The other doctor is still writing a visit until it ends
+    // A doctor is still writing a visit until it ends
     private IQueryable<Visit> SharedVisits() =>
         context.Visits.IgnoreQueryFilters().AsNoTracking().Where(v => v.Appointment!.Status == Completed);
 

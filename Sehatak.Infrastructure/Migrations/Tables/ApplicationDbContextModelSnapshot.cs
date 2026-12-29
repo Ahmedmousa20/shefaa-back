@@ -1501,6 +1501,49 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("patient_chronic_diseases");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.PatientLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int>("FkPatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_patient_id");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_patient_links_fk_doctor_id");
+
+                    b.HasIndex("FkPatientId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_patient_links_fk_patient_id");
+
+                    b.HasIndex("Token")
+                        .IsUnique()
+                        .HasDatabaseName("ix_patient_links_token");
+
+                    b.ToTable("patient_links");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.PortfolioItem", b =>
                 {
                     b.Property<int>("Id")
@@ -2642,6 +2685,27 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_patient_chronic_diseases_patients_fk_patient_id");
+
+                    b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PatientLink", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_links_doctors_fk_doctor_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Patient", "Patient")
+                        .WithMany()
+                        .HasForeignKey("FkPatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_links_patients_fk_patient_id");
+
+                    b.Navigation("Doctor");
 
                     b.Navigation("Patient");
                 });

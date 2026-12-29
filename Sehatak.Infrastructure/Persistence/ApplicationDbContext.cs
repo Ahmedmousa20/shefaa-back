@@ -59,6 +59,7 @@ public class ApplicationDbContext(
     public DbSet<VisitRequest> VisitRequests => Set<VisitRequest>();
     public DbSet<MedicalDocument> MedicalDocuments => Set<MedicalDocument>();
     public DbSet<SharedRecordLink> SharedRecordLinks => Set<SharedRecordLink>();
+    public DbSet<PatientLink> PatientLinks => Set<PatientLink>();
     public DbSet<SharedRecordView> SharedRecordViews => Set<SharedRecordView>();
     public DbSet<Drug> Drugs => Set<Drug>();
     public DbSet<DrugImport> DrugImports => Set<DrugImport>();
@@ -139,6 +140,7 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new PatientChargeConfiguration());
         modelBuilder.ApplyConfiguration(new ChargePaymentConfiguration());
         modelBuilder.ApplyConfiguration(new MedicalDocumentConfiguration());
+        modelBuilder.ApplyConfiguration(new PatientLinkConfiguration());
         modelBuilder.ApplyConfiguration(new SharedRecordLinkConfiguration());
         modelBuilder.ApplyConfiguration(new SharedRecordViewConfiguration());
 
@@ -231,6 +233,7 @@ public class ApplicationDbContext(
         modelBuilder.Entity<PrescriptionItem>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PrescriptionChange>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<MedicalDocument>().HasQueryFilter(e => e.DeletedAt == null && (CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId));
+        modelBuilder.Entity<PatientLink>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<SharedRecordLink>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<SharedRecordView>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         // A doctor sees the shared drugs too, but only the admin changes them
