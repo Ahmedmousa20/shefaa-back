@@ -44,6 +44,7 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
             var patient = await InsertAsync(model.Name, model.Mobile, (int?)model.Gender, doctorId);
             SetDiseases(patient, model.ChronicDiseases ?? []);
             patient.WhatsappOptIn = model.WhatsappOptIn ?? false;
+            patient.BirthDate = model.BirthDate;
             await _repository.SaveChangesAsync();
             return patient;
         }, PlanLock.For(doctorId));
@@ -122,6 +123,8 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
             throw new BusinessValidationException("Enter a valid mobile number.", "BOOKING.INVALID_MOBILE");
         if (model.Gender != null && !Enum.IsDefined(model.Gender.Value))
             throw new BusinessValidationException("Unknown gender.");
+        if (model.BirthDate is { } birthDate && (birthDate > ClinicClock.Today || birthDate.Year < 1900))
+            throw new BusinessValidationException("Enter a valid birth date.", "PATIENT.INVALID_BIRTH_DATE");
 
         model.Name = model.Name.Trim();
         model.Mobile = mobile;

@@ -13,6 +13,9 @@ public class VisitModel
     /// <summary>Null when the doctor prescribed nothing.</summary>
     public PrescriptionModel? Prescription { get; set; }
 
+    /// <summary>The lab tests and the scans that the doctor asked for.</summary>
+    public List<VisitRequestModel> Requests { get; set; } = [];
+
     /// <summary>
     /// The follow-up of this visit, booked as an appointment. When saving, only its branch, day and time
     /// are read, and null cancels it.

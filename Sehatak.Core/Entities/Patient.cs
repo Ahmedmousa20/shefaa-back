@@ -21,6 +21,9 @@ public class Patient : TransactionEntityBase
     [Column("gender")]
     public int? Gender { get; set; } // 0=Male, 1=Female
 
+    [Column("birth_date")]
+    public DateOnly? BirthDate { get; set; }
+
     [MaxLength(20)]
     [Column("patient_code")]
     public string? PatientCode { get; set; }
