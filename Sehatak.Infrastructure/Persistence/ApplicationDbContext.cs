@@ -53,11 +53,11 @@ public class ApplicationDbContext(
 
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<Visit> Visits => Set<Visit>();
-    public DbSet<VisitAttachment> VisitAttachments => Set<VisitAttachment>();
     public DbSet<Prescription> Prescriptions => Set<Prescription>();
     public DbSet<PrescriptionItem> PrescriptionItems => Set<PrescriptionItem>();
     public DbSet<PrescriptionChange> PrescriptionChanges => Set<PrescriptionChange>();
     public DbSet<VisitRequest> VisitRequests => Set<VisitRequest>();
+    public DbSet<MedicalDocument> MedicalDocuments => Set<MedicalDocument>();
     public DbSet<Drug> Drugs => Set<Drug>();
     public DbSet<DrugImport> DrugImports => Set<DrugImport>();
 
@@ -136,6 +136,7 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new PrescriptionItemConfiguration());
         modelBuilder.ApplyConfiguration(new PatientChargeConfiguration());
         modelBuilder.ApplyConfiguration(new ChargePaymentConfiguration());
+        modelBuilder.ApplyConfiguration(new MedicalDocumentConfiguration());
 
         // Lookup schema
         modelBuilder.Entity<Specialty>().ToTable("specialties", "lookup");
@@ -222,10 +223,10 @@ public class ApplicationDbContext(
         modelBuilder.Entity<Referral>().HasQueryFilter(e => CurrentDoctorId == null || e.FkReferrerDoctorId == CurrentDoctorId);
         modelBuilder.Entity<WorkingDay>().HasQueryFilter(e => CurrentDoctorId == null || e.Branch!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PatientChronicDisease>().HasQueryFilter(e => CurrentDoctorId == null || e.Patient!.FkDoctorId == CurrentDoctorId);
-        modelBuilder.Entity<VisitAttachment>().HasQueryFilter(e => CurrentDoctorId == null || e.Visit!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<VisitRequest>().HasQueryFilter(e => CurrentDoctorId == null || e.Visit!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PrescriptionItem>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PrescriptionChange>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<MedicalDocument>().HasQueryFilter(e => e.DeletedAt == null && (CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId));
         // A doctor sees the shared drugs too, but only the admin changes them
         modelBuilder.Entity<Drug>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == null || e.FkDoctorId == CurrentDoctorId);
     }

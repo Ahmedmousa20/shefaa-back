@@ -452,6 +452,28 @@ await call('PUT', `admin/drugs/${tablet.id}/active`, { token: ADMIN, body: { isA
 check('a stopped drug is not suggested', !(await search(`zz${run}`)).some(d => d.id === tablet.id));
 await call('PUT', `admin/drugs/${tablet.id}/active`, { token: ADMIN, body: { isActive: true } });
 
+// ── Medical documents ──
+const documentFile = async (token, content = png) => call('POST', 'medical-documents/files', { token, form: upload(content, 'x.png', 'image/png') });
+const documentPatient = (await call('GET', 'appointments', { token: A })).data[0];
+const paper = { fkPatientId: documentPatient.fkPatientId, fkAppointmentId: documentPatient.id, documentType: 1, title: ' CBC ', documentDate: cairo(), files: [(await documentFile(A)).data] };
+const addPaper = (fields = {}, token = A) => call('POST', 'medical-documents', { token, body: { ...paper, ...fields } });
+const papersOf = async token => (await call('GET', `medical-documents/by-patient/${paper.fkPatientId}`, { token })).data;
+const openPaper = async (name, token) => (await call('GET', `medical-documents/files?name=${name}`, { token })).status;
+const savedPaper = await addPaper();
+check('a document is saved with its files', savedPaper.data?.title === 'CBC' && (await papersOf(A))[0]?.files[0] === paper.files[0], savedPaper.json);
+check('another doctor sees no document and opens no file', (await papersOf(B)).length === 0 && (await openPaper(paper.files[0], B)) === 404 && (await openPaper(paper.files[0], A)) === 200);
+check('another doctor can’t add to this patient', (await addPaper({ fkAppointmentId: null, files: [(await documentFile(B)).data] }, B)).status === 404);
+check('another doctor’s file can’t be saved', (await addPaper({ files: [(await documentFile(B)).data] })).key === 'FILE.NOT_FOUND');
+check('a document needs a file, a title and a day that has come', (await addPaper({ files: [] })).key === 'DOCUMENT.FILES_COUNT'
+  && (await addPaper({ title: ' ' })).key === 'DOCUMENT.INVALID_TEXT' && (await addPaper({ documentDate: cairo(1) })).key === 'COMMON.INVALID_DATE');
+check('a booking of another patient is refused', (await addPaper({ fkAppointmentId: 999999 })).status === 404);
+const renamedPaper = await call('PUT', `medical-documents/${savedPaper.data.id}`, { token: A, body: { ...paper, title: 'CBC 2' } });
+check('the doctor corrects a document, another doctor can’t', renamedPaper.status === 200 && (await papersOf(A))[0]?.title === 'CBC 2'
+  && (await call('PUT', `medical-documents/${savedPaper.data.id}`, { token: B, body: paper })).status === 404);
+check('another doctor can’t delete it', (await call('DELETE', `medical-documents/${savedPaper.data.id}`, { token: B })).status === 404);
+await call('DELETE', `medical-documents/${savedPaper.data.id}`, { token: A });
+check('a deleted document is gone from the list', (await papersOf(A)).length === 0);
+
 // ── Prescription ──
 const waitingNow = (await call('GET', 'appointments/queue/today', { token: A })).data.waiting[0];
 if (!waitingNow) console.log('skip prescription checks: nobody is waiting today');
@@ -542,6 +564,10 @@ for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-
   'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'whatsapp-messages/counts', 'whatsapp-account', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
+const assistantPaper = await addPaper({ files: [(await documentFile(S)).data] }, S);
+check('assistant adds a document in their name, sees it, and can’t delete it', (await papersOf(S))[0]?.assistantName === assistantBody.name
+  && (await openPaper((await papersOf(S))[0].files[0], S)) === 200 && (await call('DELETE', `medical-documents/${assistantPaper.data.id}`, { token: S })).status === 403
+  && (await call('PUT', `medical-documents/${assistantPaper.data.id}`, { token: S, body: paper })).status === 403);
 check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);
 
 // ── Sessions ──

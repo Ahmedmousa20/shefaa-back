@@ -17,6 +17,8 @@ public class PrescriptionModel
     public DateTime CreationDate { get; set; }
 
     // Computed
+    /// <summary>How many times it was changed after the end of its visit. Only in the visits of a patient.</summary>
+    public int ChangesCount { get; set; }
     public string? PatientName { get; set; }
     public string? DoctorName { get; set; }
 }

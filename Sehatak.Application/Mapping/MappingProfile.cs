@@ -92,6 +92,7 @@ public class MappingProfile : Profile
             .ForMember(d => d.Prescription, opt => opt.MapFrom(s => s.Prescriptions.OrderByDescending(p => p.Id).FirstOrDefault()))
             .ForMember(d => d.Requests, opt => opt.MapFrom(s => s.Requests.OrderBy(r => r.SortOrder)))
             .ForMember(d => d.FollowUp, opt => opt.MapFrom(s => s.Appointment != null ? s.Appointment.FollowUps.FirstOrDefault() : null))
+            .ForMember(d => d.VisitType, opt => opt.MapFrom(s => s.Appointment != null ? s.Appointment.VisitType : 0))
             .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : null))
             .ForMember(d => d.PatientCode, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.PatientCode : null))
             .ForMember(d => d.DoctorName, opt => opt.MapFrom(s => s.Doctor != null ? s.Doctor.DisplayName : null))
@@ -100,11 +101,16 @@ public class MappingProfile : Profile
 
         // ── Prescription ──
         CreateMap<Prescription, PrescriptionModel>()
-            .ForMember(d => d.Items, opt => opt.MapFrom(s => s.Items.OrderBy(i => i.SortOrder)));
+            .ForMember(d => d.Items, opt => opt.MapFrom(s => s.Items.OrderBy(i => i.SortOrder)))
+            .ForMember(d => d.ChangesCount, opt => opt.MapFrom(s => s.Changes.Count));
         CreateMap<PrescriptionItem, PrescriptionItemModel>()
             .ForMember(d => d.DrugName, opt => opt.MapFrom(s => s.DrugNameSnapshot))
             .ForMember(d => d.Form, opt => opt.MapFrom(s => s.Drug != null ? s.Drug.Form : 0));
         CreateMap<VisitRequest, VisitRequestModel>();
+
+        // ── Documents ──
+        CreateMap<MedicalDocument, MedicalDocumentModel>()
+            .ForMember(d => d.AssistantName, opt => opt.MapFrom(s => s.Assistant != null ? s.Assistant.Name : null));
 
         // ── Drugs ──
         CreateMap<Drug, DrugModel>();

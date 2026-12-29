@@ -15,6 +15,7 @@ using Sehatak.Application.Modules.Drug;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Lookup;
 using Sehatak.Application.Modules.PageConfig;
+using Sehatak.Application.Modules.MedicalDocument;
 using Sehatak.Application.Modules.Patient;
 using Sehatak.Application.Modules.Portfolio;
 using Sehatak.Application.Modules.Prescription;
@@ -86,6 +87,7 @@ public static class DependencyInjection
         services.AddScoped<ISlugService, SlugService>();
         services.AddScoped<IDoctorSettingService, DoctorSettingService>();
         services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddScoped<IMedicalDocumentService, MedicalDocumentService>();
         services.AddScoped<IClinicFileService, ClinicFileService>();
         services.AddScoped<IPaymentAttachmentService, PaymentAttachmentService>();
 

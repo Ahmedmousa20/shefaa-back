@@ -1123,6 +1123,98 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         });
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.MedicalDocument", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_type");
+
+                    b.PrimitiveCollection<List<string>>("Files")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("files");
+
+                    b.Property<int?>("FkAppointmentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_appointment_id");
+
+                    b.Property<int?>("FkAssistantId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_assistant_id");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int>("FkPatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_patient_id");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkAppointmentId")
+                        .HasDatabaseName("ix_medical_documents_fk_appointment_id");
+
+                    b.HasIndex("FkAssistantId")
+                        .HasDatabaseName("ix_medical_documents_fk_assistant_id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_medical_documents_fk_doctor_id");
+
+                    b.HasIndex("FkPatientId")
+                        .HasDatabaseName("ix_medical_documents_fk_patient_id");
+
+                    b.ToTable("medical_documents");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.PageDraft", b =>
                 {
                     b.Property<int>("Id")
@@ -1877,47 +1969,6 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("visits");
                 });
 
-            modelBuilder.Entity("Sehatak.Core.Entities.VisitAttachment", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<DateTime>("CreationDate")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("creation_date");
-
-                    b.Property<string>("FileName")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("file_name");
-
-                    b.Property<string>("FileType")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("file_type");
-
-                    b.Property<string>("FileUrl")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("file_url");
-
-                    b.Property<int>("FkVisitId")
-                        .HasColumnType("integer")
-                        .HasColumnName("fk_visit_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("FkVisitId")
-                        .HasDatabaseName("ix_visit_attachments_fk_visit_id");
-
-                    b.ToTable("visit_attachments");
-                });
-
             modelBuilder.Entity("Sehatak.Core.Entities.VisitRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -2401,6 +2452,43 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Governorate");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.MedicalDocument", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Appointment", "Appointment")
+                        .WithMany()
+                        .HasForeignKey("FkAppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_medical_documents_appointments_fk_appointment_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Assistant", "Assistant")
+                        .WithMany()
+                        .HasForeignKey("FkAssistantId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_medical_documents_assistants_fk_assistant_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_medical_documents_doctors_fk_doctor_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Patient", "Patient")
+                        .WithMany()
+                        .HasForeignKey("FkPatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_medical_documents_patients_fk_patient_id");
+
+                    b.Navigation("Appointment");
+
+                    b.Navigation("Assistant");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.PageDraft", b =>
                 {
                     b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
@@ -2628,18 +2716,6 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Patient");
                 });
 
-            modelBuilder.Entity("Sehatak.Core.Entities.VisitAttachment", b =>
-                {
-                    b.HasOne("Sehatak.Core.Entities.Visit", "Visit")
-                        .WithMany("Attachments")
-                        .HasForeignKey("FkVisitId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_visit_attachments_visits_fk_visit_id");
-
-                    b.Navigation("Visit");
-                });
-
             modelBuilder.Entity("Sehatak.Core.Entities.VisitRequest", b =>
                 {
                     b.HasOne("Sehatak.Core.Entities.Visit", "Visit")
@@ -2794,8 +2870,6 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
             modelBuilder.Entity("Sehatak.Core.Entities.Visit", b =>
                 {
-                    b.Navigation("Attachments");
-
                     b.Navigation("Prescriptions");
 
                     b.Navigation("Requests");

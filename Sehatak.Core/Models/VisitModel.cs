@@ -1,3 +1,5 @@
+using Sehatak.Core.Enums;
+
 namespace Sehatak.Core.Models;
 
 public class VisitModel
@@ -21,6 +23,9 @@ public class VisitModel
     /// are read, and null cancels it.
     /// </summary>
     public AppointmentModel? FollowUp { get; set; }
+
+    // Computed
+    public VisitType VisitType { get; set; }
 
     // Computed, only when one visit is read
     public string? PatientName { get; set; }

@@ -19,5 +19,7 @@ public interface IClinicFileService
 public static class ClinicFolders
 {
     public const string Transfers = "transfers";
+    /// <summary>The photos of the clinic's own prescriptions, for the doctor only.</summary>
     public const string Medical = "medical";
+    public const string Documents = "documents";
 }
