@@ -75,8 +75,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             ?? throw new NotFoundException("Appointment", appointmentId);
         if ((AppointmentStatus)appointment.Status is not (AppointmentStatus.WithDoctor or AppointmentStatus.Completed))
             throw new BusinessValidationException("The examination hasn't started yet.", "VISIT.NOT_STARTED");
-        if (model.Prescription?.Photos.Any(name => !_files.Exists(ClinicFolders.Medical, appointment.FkDoctorId, name)) == true)
-            throw new BusinessValidationException("Attach the file again.", "FILE.NOT_FOUND");
+        await _files.EnsureExistAsync(ClinicFolders.Medical, appointment.FkDoctorId, model.Prescription?.Photos ?? []);
 
         var visitEnded = (AppointmentStatus)appointment.Status == AppointmentStatus.Completed;
         List<string> oldPhotos = [];
@@ -114,7 +113,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
         if (!visitEnded)
         {
             foreach (var name in oldPhotos.Except(model.Prescription?.Photos ?? []))
-                _files.Delete(ClinicFolders.Medical, appointment.FkDoctorId, name);
+                await _files.DeleteAsync(ClinicFolders.Medical, appointment.FkDoctorId, name);
         }
         return saved;
     }

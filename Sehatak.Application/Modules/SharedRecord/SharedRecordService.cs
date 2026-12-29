@@ -52,14 +52,14 @@ public class SharedRecordService(
     {
         var people = await GetConfirmedIdsAsync(await GetPatientAsync(patientId));
         var owner = await repository.FindPhotoOwnerAsync(people, fileName);
-        return owner == null ? null : files.Open(ClinicFolders.Medical, owner.Value, fileName);
+        return owner == null ? null : await files.OpenAsync(ClinicFolders.Medical, owner.Value, fileName);
     }
 
     public async Task<StoredFile?> OpenDocumentFileAsync(int patientId, string fileName)
     {
         var people = await GetConfirmedIdsAsync(await GetPatientAsync(patientId));
         var owner = await repository.FindDocumentOwnerAsync(people, fileName);
-        return owner == null ? null : files.Open(ClinicFolders.Documents, owner.Value, fileName);
+        return owner == null ? null : await files.OpenAsync(ClinicFolders.Documents, owner.Value, fileName);
     }
 
     // Finds only the patients of the signed-in doctor

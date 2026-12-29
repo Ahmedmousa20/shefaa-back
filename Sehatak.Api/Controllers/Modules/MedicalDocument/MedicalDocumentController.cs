@@ -64,9 +64,9 @@ public class MedicalDocumentController : ControllerBase
     /// <summary>Looks only in the folder of the signed-in user's clinic.</summary>
     [HttpGet("files")]
     [AssistantAllowed]
-    public IActionResult GetFile([FromQuery] string name)
+    public async Task<IActionResult> GetFile([FromQuery] string name)
     {
-        var file = _files.Open(ClinicFolders.Documents, DoctorId, name);
+        var file = await _files.OpenAsync(ClinicFolders.Documents, DoctorId, name);
         return file == null ? NotFound() : File(file.Content, file.ContentType);
     }
 }

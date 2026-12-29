@@ -89,7 +89,7 @@ public static class DependencyInjection
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ISlugService, SlugService>();
         services.AddScoped<IDoctorSettingService, DoctorSettingService>();
-        services.AddSingleton<IFileStorageService, FileStorageService>();
+        AddFiles(services, configuration);
         services.AddScoped<IPatientLinkService, PatientLinkService>();
         services.AddScoped<ISharedRecordService, SharedRecordService>();
         services.AddScoped<IMedicalDocumentService, MedicalDocumentService>();
@@ -108,6 +108,25 @@ public static class DependencyInjection
         services.AddScoped<IUnit, Unit>();
 
         return services;
+    }
+
+    private static void AddFiles(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddSingleton<LocalFileStore>();
+
+        var options = configuration.GetSection("CloudStorage").Get<CloudStorageOptions>() ?? new CloudStorageOptions();
+        if (options.IsEmpty)
+        {
+            services.AddSingleton<IFileStore>(provider => provider.GetRequiredService<LocalFileStore>());
+            return;
+        }
+
+        if (!options.IsComplete)
+            throw new InvalidOperationException("Fill in all of the CloudStorage section, or leave all of it empty to use the folders of this server.");
+        services.AddSingleton(options);
+        services.AddSingleton<IFileStore, CloudFileStore>();
+        services.AddSingleton<LocalFilesCopier>();
     }
 
     private static void AddDrugs(IServiceCollection services, IConfiguration configuration)

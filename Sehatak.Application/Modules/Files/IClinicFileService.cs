@@ -10,10 +10,12 @@ public interface IClinicFileService
     Task<string> SaveAsync(string folder, int doctorId, Stream content);
 
     /// <summary>Null when this clinic has no file with that name.</summary>
-    StoredFile? Open(string folder, int doctorId, string? fileName);
+    Task<StoredFile?> OpenAsync(string folder, int doctorId, string? fileName);
 
-    bool Exists(string folder, int doctorId, string? fileName);
-    void Delete(string folder, int doctorId, string? fileName);
+    /// <summary>Asks the user to attach the file again when this clinic has no file with one of the names.</summary>
+    Task EnsureExistAsync(string folder, int doctorId, IEnumerable<string> fileNames);
+
+    Task DeleteAsync(string folder, int doctorId, string? fileName);
 }
 
 public static class ClinicFolders

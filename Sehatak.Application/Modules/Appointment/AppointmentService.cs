@@ -196,14 +196,14 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             EnsureAccepted(method, await _settingService.GetBookingSettingsAsync(appointment.FkDoctorId));
 
         appointment.PaymentMethod = (int)method;
-        SetPaymentStatus(appointment, PaymentStatus.Paid, model.Attachment);
+        await SetPaymentStatusAsync(appointment, PaymentStatus.Paid, model.Attachment);
         await _repository.SaveChangesAsync();
     }
 
     public async Task<StoredFile?> OpenPaymentAttachmentAsync(int appointmentId)
     {
         var appointment = await GetEntityAsync(appointmentId);
-        return _attachmentService.Open(appointment.FkDoctorId, appointment.PaymentAttachment);
+        return await _attachmentService.OpenAsync(appointment.FkDoctorId, appointment.PaymentAttachment);
     }
 
     // ── Booking ──
@@ -300,7 +300,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             Notes = model.Notes,
             FeeAmount = GetFee(branch, model.VisitType)
         };
-        SetPaymentStatus(appointment, isOnline ? PaymentStatus.Unpaid : model.PaymentStatus, model.PaymentAttachment);
+        await SetPaymentStatusAsync(appointment, isOnline ? PaymentStatus.Unpaid : model.PaymentStatus, model.PaymentAttachment);
 
         await _repository.AddAsync(appointment);
         await _repository.SaveChangesAsync();
@@ -356,18 +356,18 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
                 appointment.VisitType = (int)dto.VisitType;
                 if (feeFollowsBranch) appointment.FeeAmount = GetFee(branch, dto.VisitType);
 
-                ApplyDetails(appointment, dto);
+                await ApplyDetailsAsync(appointment, dto);
                 return await _repository.SaveChangesAsync();
             }, BookingLock(branch.Id, date));
         }
         else
         {
-            ApplyDetails(appointment, dto);
+            await ApplyDetailsAsync(appointment, dto);
             await _repository.SaveChangesAsync();
         }
 
         if (appointment.PaymentAttachment != oldAttachment)
-            _attachmentService.Delete(appointment.FkDoctorId, oldAttachment);
+            await _attachmentService.DeleteAsync(appointment.FkDoctorId, oldAttachment);
 
         return ApiResponse<AppointmentModel>.Success(_mapper.Map<AppointmentModel>(appointment));
     }
@@ -438,10 +438,10 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             return followUp;
         }, BookingLock(branch.Id, date));
 
-    private void ApplyDetails(Core.Entities.Appointment appointment, AppointmentModel dto)
+    private async Task ApplyDetailsAsync(Core.Entities.Appointment appointment, AppointmentModel dto)
     {
         appointment.PaymentMethod = (int)dto.PaymentMethod;
-        SetPaymentStatus(appointment, dto.PaymentStatus, dto.PaymentAttachment);
+        await SetPaymentStatusAsync(appointment, dto.PaymentStatus, dto.PaymentAttachment);
         appointment.IsUrgent = dto.IsUrgent;
         appointment.Notes = dto.Notes;
     }
@@ -450,7 +450,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
     /// Keeps the day the fee was collected, so it counts in the accounts of that day. The transfer file
     /// stays only while the fee is paid electronically, and a new one replaces it.
     /// </summary>
-    private void SetPaymentStatus(Core.Entities.Appointment appointment, PaymentStatus status, string? attachment)
+    private async Task SetPaymentStatusAsync(Core.Entities.Appointment appointment, PaymentStatus status, string? attachment)
     {
         appointment.PaymentStatus = (int)status;
         if (status == PaymentStatus.Unpaid) appointment.FeePaidOn = null;
@@ -459,7 +459,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         var method = (PaymentMethod)appointment.PaymentMethod;
         if (status == PaymentStatus.Unpaid || method == PaymentMethod.Cash) appointment.PaymentAttachment = null;
         else appointment.PaymentAttachment =
-            _attachmentService.GetForPayment(appointment.FkDoctorId, method, attachment) ?? appointment.PaymentAttachment;
+            await _attachmentService.GetForPaymentAsync(appointment.FkDoctorId, method, attachment) ?? appointment.PaymentAttachment;
     }
 
     // ── Rules ──

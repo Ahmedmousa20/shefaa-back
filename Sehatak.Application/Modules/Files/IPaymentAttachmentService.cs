@@ -15,8 +15,8 @@ public interface IPaymentAttachmentService
     /// The name to store with a payment. Null when nothing was attached or the payment is in cash.
     /// Refuses a name that isn't in this clinic's folder.
     /// </summary>
-    string? GetForPayment(int doctorId, PaymentMethod method, string? fileName);
+    Task<string?> GetForPaymentAsync(int doctorId, PaymentMethod method, string? fileName);
 
-    StoredFile? Open(int doctorId, string? fileName);
-    void Delete(int doctorId, string? fileName);
+    Task<StoredFile?> OpenAsync(int doctorId, string? fileName);
+    Task DeleteAsync(int doctorId, string? fileName);
 }

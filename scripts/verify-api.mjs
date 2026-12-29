@@ -391,6 +391,11 @@ const html = await call('PUT', 'doctors/photo', { token: A, form: upload('<scrip
 check('refuses HTML sent as an image', html.key === 'FILE.INVALID_TYPE', html.json);
 const photo = await call('PUT', 'doctors/photo', { token: A, form: upload(png, 'x.html', 'image/png') });
 check('names the photo by its content', /^\/uploads\/doctors\/.+\.png$/.test(photo.data), photo.json);
+const openUpload = path => fetch(`${base}/uploads/${path}`);
+const openedPhoto = await fetch(`${base}${photo.data}`);
+check('anyone can open the photo', openedPhoto.status === 200 && openedPhoto.headers.get('content-type') === 'image/png'
+  && Buffer.from(await openedPhoto.arrayBuffer()).equals(Buffer.from(png)), openedPhoto.status);
+check('a missing photo is not found', (await openUpload('doctors/1/none.png')).status === 404);
 check('serves the photo', (await fetch(base + photo.data)).status === 200);
 const large = new Uint8Array(4 * 1024 * 1024 + 1); large.set(png);
 check('refuses a photo over 4 MB', (await call('PUT', 'doctors/photo', { token: A, form: upload(large, 'x.png', 'image/png') })).key === 'FILE.TOO_LARGE');
@@ -462,6 +467,11 @@ const openPaper = async (name, token) => (await call('GET', `medical-documents/f
 const savedPaper = await addPaper();
 check('a document is saved with its files', savedPaper.data?.title === 'CBC' && (await papersOf(A))[0]?.files[0] === paper.files[0], savedPaper.json);
 check('another doctor sees no document and opens no file', (await papersOf(B)).length === 0 && (await openPaper(paper.files[0], B)) === 404 && (await openPaper(paper.files[0], A)) === 200);
+const ownerId = (await call('GET', 'doctors/me', { token: A })).data.id;
+const medicalPath = `documents/${ownerId}/${paper.files[0]}`;
+const publicTries = await Promise.all([medicalPath, `private/${medicalPath}`, `..%2Fprivate%2F${medicalPath}`, `%2E%2E%2Fprivate%2F${medicalPath}`,
+  `..%2F..%2Fprivate-uploads%2F${medicalPath}`, `..%5C..%5Cprivate-uploads%5C${medicalPath}`].map(async path => (await openUpload(path)).status));
+check('the public address can’t reach a medical file', ownerId > 0 && publicTries.every(status => status === 404), publicTries);
 check('another doctor can’t add to this patient', (await addPaper({ fkAppointmentId: null, files: [(await documentFile(B)).data] }, B)).status === 404);
 check('another doctor’s file can’t be saved', (await addPaper({ files: [(await documentFile(B)).data] })).key === 'FILE.NOT_FOUND');
 check('a document needs a file, a title and a day that has come', (await addPaper({ files: [] })).key === 'DOCUMENT.FILES_COUNT'
@@ -571,8 +581,9 @@ else {
     const page = (await openLink(token1)).data;
     check('the link opens the record, with the doctor who printed it first', page?.doctors[0].name === (await call('GET', 'doctors/me', { token: B })).data.displayName && page.doctors[1]?.name === a.body.displayName
       && page.doctors[1].visits.some(v => v.fkAppointmentId === id), page);
+    // The random file names are left out, because one can have "fee" in it
     check('without a diagnosis, notes, a mobile or money', page.doctors.every(d => d.visits.every(v => !('notes' in v)) && d.documents.every(x => !('notes' in x)))
-      && !/mobile|fee|amount|assistant|chronic/i.test(JSON.stringify(page)) && !JSON.stringify(page).includes(sameMobile));
+      && !/mobile|fee|amount|assistant|chronic/i.test(JSON.stringify(page).replace(/[0-9a-f]{32}/g, '')) && !JSON.stringify(page).includes(sameMobile));
     check('its files open with the link only', (await openLink(token1, `/photos?name=${late}`)).status === 200 && (await openLink(token1, `/documents?name=${paperOfA.data.files[0]}`)).status === 200);
     const strangerLink = (await linkOf(stranger, B)).data;
     const strangerPage = (await openLink(strangerLink)).data;

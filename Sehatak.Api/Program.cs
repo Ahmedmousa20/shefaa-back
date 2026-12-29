@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using Sehatak.Api.Filters;
 using Sehatak.Api.Middlewares;
@@ -140,16 +139,28 @@ builder.Services.AddCors(options =>
 // ── HttpContextAccessor (for audit tracking in DbContext) ──
 builder.Services.AddHttpContextAccessor();
 
-// ── Uploaded files: receipts stay outside wwwroot, so no URL reaches them ──
-var publicUploads = Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "uploads");
-Directory.CreateDirectory(publicUploads);
-builder.Services.AddSingleton(new FileStorageOptions(
-    publicUploads, Path.Combine(builder.Environment.ContentRootPath, "private-uploads")));
+// ── Uploaded files, while the CloudStorage section is empty ──
+builder.Services.AddSingleton(new LocalFolders(
+    Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "uploads"),
+    Path.Combine(builder.Environment.ContentRootPath, "private-uploads")));
 
 // ── Register all Sehatak services (DB, repos, services, AutoMapper) ──
 builder.Services.AddSehatakServices(builder.Configuration);
 
 var app = builder.Build();
+
+// dotnet run -- copy-files-to-cloud
+if (args.Contains(LocalFilesCopier.Command))
+{
+    var copier = app.Services.GetService<LocalFilesCopier>()
+        ?? throw new InvalidOperationException("Fill in the CloudStorage section first.");
+    var (copied, skipped) = await copier.CopyAsync();
+    Console.WriteLine($"Copied {copied} files. {skipped} were already there.");
+    return;
+}
+
+if (app.Environment.IsProduction() && app.Services.GetRequiredService<IFileStore>() is LocalFileStore)
+    app.Logger.LogWarning("The uploaded files are kept on this server only. Fill in the CloudStorage section to keep them in the cloud.");
 
 if (string.IsNullOrWhiteSpace(app.Configuration["Admin:Email"]) || !(app.Configuration["Admin:Password"]?.Length >= 12))
     app.Logger.LogWarning("The admin login is off. Set Admin:Email and an Admin:Password of 12 characters or more to turn it on.");
@@ -163,12 +174,6 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("AllowFrontend");
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
-app.UseStaticFiles(new StaticFileOptions
-{
-    FileProvider = new PhysicalFileProvider(publicUploads),
-    RequestPath = "/uploads",
-    OnPrepareResponse = context => context.Context.Response.Headers.XContentTypeOptions = "nosniff"
-});
 app.UseHttpsRedirection();
 app.UseRateLimiter();
 app.UseAuthentication();

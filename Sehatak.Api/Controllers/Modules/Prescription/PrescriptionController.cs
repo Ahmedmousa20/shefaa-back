@@ -32,9 +32,9 @@ public class PrescriptionController : GenericBaseController<Core.Entities.Prescr
 
     /// <summary>Looks only in the folder of the signed-in doctor's clinic.</summary>
     [HttpGet("photos")]
-    public IActionResult GetPhoto([FromQuery] string name)
+    public async Task<IActionResult> GetPhoto([FromQuery] string name)
     {
-        var file = _files.Open(ClinicFolders.Medical, DoctorId, name);
+        var file = await _files.OpenAsync(ClinicFolders.Medical, DoctorId, name);
         return file == null ? NotFound() : File(file.Content, file.ContentType);
     }
 

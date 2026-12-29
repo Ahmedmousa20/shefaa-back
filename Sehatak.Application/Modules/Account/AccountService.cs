@@ -96,7 +96,7 @@ public class AccountService(
             {
                 Amount = model.PaidNow, Date = model.Date, PaymentMethod = model.PaymentMethod, Attachment = model.Attachment
             };
-            charge.Payments.Add(NewPayment(charge, payment));
+            charge.Payments.Add(await NewPaymentAsync(charge, payment));
         }
 
         await accountRepository.AddAsync(charge);
@@ -112,6 +112,7 @@ public class AccountService(
             if (model.Amount < charge.Payments.Sum(p => p.Amount))
                 throw new BusinessValidationException("The patient already paid more than this amount.", "ACCOUNTS.LESS_THAN_PAID");
             ApplyCharge(charge, model);
+            return Task.CompletedTask;
         });
     }
 
@@ -121,10 +122,11 @@ public class AccountService(
             if (charge.Payments.Count > 0)
                 throw new BusinessValidationException("Delete the payments of this charge first.", "ACCOUNTS.HAS_PAYMENTS");
             accountRepository.Remove(charge);
+            return Task.CompletedTask;
         });
 
     public Task AddPaymentAsync(int doctorId, int chargeId, SavePaymentModel model) =>
-        ChangeChargeAsync(doctorId, chargeId, charge => charge.Payments.Add(NewPayment(charge, model)));
+        ChangeChargeAsync(doctorId, chargeId, async charge => charge.Payments.Add(await NewPaymentAsync(charge, model)));
 
     public async Task DeletePaymentAsync(int doctorId, int paymentId)
     {
@@ -132,24 +134,24 @@ public class AccountService(
 
         paymentRepository.Remove(payment);
         await paymentRepository.SaveChangesAsync();
-        attachmentService.Delete(doctorId, payment.Attachment);
+        await attachmentService.DeleteAsync(doctorId, payment.Attachment);
     }
 
     public async Task<StoredFile?> OpenAttachmentAsync(int doctorId, int paymentId) =>
-        attachmentService.Open(doctorId, (await GetPaymentAsync(doctorId, paymentId)).Attachment);
+        await attachmentService.OpenAsync(doctorId, (await GetPaymentAsync(doctorId, paymentId)).Attachment);
 
     /// <summary>The lock keeps two payments at the same moment from passing what is left.</summary>
-    private Task<int> ChangeChargeAsync(int doctorId, int chargeId, Action<PatientCharge> change) =>
+    private Task<int> ChangeChargeAsync(int doctorId, int chargeId, Func<PatientCharge, Task> change) =>
         unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             var charge = await accountRepository.GetWithPaymentsAsync(chargeId);
             if (charge == null || charge.FkDoctorId != doctorId) throw new NotFoundException("Charge", chargeId);
 
-            change(charge);
+            await change(charge);
             return await accountRepository.SaveChangesAsync();
         }, $"charge:{chargeId}");
 
-    private ChargePayment NewPayment(PatientCharge charge, SavePaymentModel model)
+    private async Task<ChargePayment> NewPaymentAsync(PatientCharge charge, SavePaymentModel model)
     {
         EnsureAmount(model.Amount);
         EnsureDate(model.Date);
@@ -164,7 +166,7 @@ public class AccountService(
             Amount = model.Amount,
             PaymentDate = model.Date,
             PaymentMethod = (int)model.PaymentMethod,
-            Attachment = attachmentService.GetForPayment(charge.FkDoctorId, model.PaymentMethod, model.Attachment),
+            Attachment = await attachmentService.GetForPaymentAsync(charge.FkDoctorId, model.PaymentMethod, model.Attachment),
             Notes = Clean(model.Notes)
         };
     }

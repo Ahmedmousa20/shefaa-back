@@ -74,8 +74,7 @@ public class MedicalDocumentService(
             throw new BusinessValidationException("Choose a valid day, up to today.", "COMMON.INVALID_DATE");
         if (model.Files.Count is 0 or > MaxFiles)
             throw new BusinessValidationException($"Add from 1 to {MaxFiles} files.", "DOCUMENT.FILES_COUNT");
-        if (model.Files.Any(name => !files.Exists(ClinicFolders.Documents, doctorId, name)))
-            throw new BusinessValidationException("Attach the file again.", "FILE.NOT_FOUND");
+        await files.EnsureExistAsync(ClinicFolders.Documents, doctorId, model.Files);
 
         // Both lookups see only the rows of this clinic
         if (!await patientRepository.AnyAsync(p => p.Id == model.FkPatientId))

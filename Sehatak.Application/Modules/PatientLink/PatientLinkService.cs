@@ -70,13 +70,13 @@ public class PatientLinkService(
     public async Task<StoredFile?> OpenPhotoAsync(string token, string fileName)
     {
         var owner = await records.FindPhotoOwnerAsync(await GetPatientIdsAsync(token), fileName);
-        return owner == null ? null : files.Open(ClinicFolders.Medical, owner.Value, fileName);
+        return owner == null ? null : await files.OpenAsync(ClinicFolders.Medical, owner.Value, fileName);
     }
 
     public async Task<StoredFile?> OpenDocumentFileAsync(string token, string fileName)
     {
         var owner = await records.FindDocumentOwnerAsync(await GetPatientIdsAsync(token), fileName);
-        return owner == null ? null : files.Open(ClinicFolders.Documents, owner.Value, fileName);
+        return owner == null ? null : await files.OpenAsync(ClinicFolders.Documents, owner.Value, fileName);
     }
 
     private async Task<List<int>> GetPatientIdsAsync(string token) =>

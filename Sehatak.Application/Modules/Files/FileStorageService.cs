@@ -2,17 +2,10 @@ using Sehatak.Core.Exceptions;
 
 namespace Sehatak.Application.Modules.Files;
 
-public class FileStorageService : IFileStorageService
+public class FileStorageService(IFileStore store) : IFileStorageService
 {
-    private const string PublicPrefix = "/uploads/";
-    private const string PrivatePrefix = "private/";
-
-    private readonly FileStorageOptions _options;
-
-    public FileStorageService(FileStorageOptions options)
-    {
-        _options = options;
-    }
+    // The address of a public file starts with this. It isn't the name of a folder.
+    private const string PublicUrl = "/uploads/";
 
     public async Task<string> SaveImageAsync(Stream content, string folder, ImageRules rules)
     {
@@ -30,49 +23,31 @@ public class FileStorageService : IFileStorageService
                 rules.AllowPdf ? "FILE.INVALID_IMAGE_OR_PDF" : "FILE.INVALID_TYPE");
 
         var name = $"{folder}/{Guid.NewGuid():N}{extension}";
-        var target = Resolve(rules.IsPrivate ? _options.PrivateRoot : _options.PublicRoot, name);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-
         content.Position = 0;
-        await using var file = new FileStream(target, FileMode.CreateNew);
-        await content.CopyToAsync(file);
+        await store.SaveAsync((rules.IsPrivate ? FileKeys.Private : FileKeys.Public) + name, content, FileKeys.GetContentType(name));
 
-        return (rules.IsPrivate ? PrivatePrefix : PublicPrefix) + name;
+        return (rules.IsPrivate ? FileKeys.Private : PublicUrl) + name;
     }
 
-    public StoredFile? OpenPrivate(string path)
+    public Task<StoredFile?> OpenPrivateAsync(string path) => IsPrivate(path) ? OpenAsync(path) : Task.FromResult<StoredFile?>(null);
+
+    public Task<StoredFile?> OpenPublicAsync(string path) => OpenAsync(FileKeys.Public + path);
+
+    public async Task<bool> PrivateExistsAsync(string path) => IsPrivate(path) && await store.ExistsAsync(path);
+
+    public async Task DeletePrivateAsync(string path)
     {
-        var target = ResolvePrivate(path);
-        if (!File.Exists(target)) return null;
-
-        var contentType = Path.GetExtension(target) switch
-        {
-            ".png" => "image/png",
-            ".pdf" => "application/pdf",
-            _ => "image/jpeg"
-        };
-        return new StoredFile(File.OpenRead(target), contentType);
+        if (IsPrivate(path)) await store.DeleteAsync(path);
     }
 
-    public void DeletePrivate(string path)
+    private async Task<StoredFile?> OpenAsync(string key)
     {
-        var target = ResolvePrivate(path);
-        if (File.Exists(target)) File.Delete(target);
+        var content = FileKeys.IsSafe(key) ? await store.OpenAsync(key) : null;
+        return content == null ? null : new StoredFile(content, FileKeys.GetContentType(key));
     }
 
-    private string? ResolvePrivate(string path) =>
-        path.StartsWith(PrivatePrefix, StringComparison.Ordinal)
-            ? Resolve(_options.PrivateRoot, path[PrivatePrefix.Length..])
-            : null;
-
-    private static string Resolve(string root, string relativePath)
-    {
-        var fullRoot = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
-        var target = Path.GetFullPath(Path.Combine(fullRoot, relativePath));
-        return target.StartsWith(fullRoot, StringComparison.Ordinal)
-            ? target
-            : throw new BusinessValidationException("Invalid file path.");
-    }
+    private static bool IsPrivate(string path) =>
+        path.StartsWith(FileKeys.Private, StringComparison.Ordinal) && FileKeys.IsSafe(path);
 
     private static string? DetectExtension(ReadOnlySpan<byte> header)
     {

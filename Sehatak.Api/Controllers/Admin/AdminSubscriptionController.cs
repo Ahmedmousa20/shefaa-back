@@ -51,7 +51,7 @@ public class AdminSubscriptionController : ControllerBase
         var path = await _adminService.GetReceiptUrlAsync(id);
         if (string.IsNullOrEmpty(path)) return NotFound();
 
-        var receipt = _fileStorage.OpenPrivate(path);
+        var receipt = await _fileStorage.OpenPrivateAsync(path);
         return receipt == null ? NotFound() : File(receipt.Content, receipt.ContentType);
     }
 }
