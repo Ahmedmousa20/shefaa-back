@@ -1,0 +1,34 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using Sehatak.Core.Entities.Base;
+
+namespace Sehatak.Core.Entities;
+
+[Table("prescriptions")]
+public class Prescription : TransactionEntityBase
+{
+    [Column("fk_visit_id")]
+    public int FkVisitId { get; set; }
+
+    [Column("fk_patient_id")]
+    public int FkPatientId { get; set; }
+
+    [Column("fk_doctor_id")]
+    public int FkDoctorId { get; set; }
+
+    [Column("content")]
+    public string Content { get; set; } = null!;
+
+    [Column("branding_type")]
+    public int BrandingType { get; set; } // 0=Sehatak, 1=Doctor
+
+    // Navigation
+    [ForeignKey("FkVisitId")]
+    public Visit? Visit { get; set; }
+
+    [ForeignKey("FkPatientId")]
+    public Patient? Patient { get; set; }
+
+    [ForeignKey("FkDoctorId")]
+    public Doctor? Doctor { get; set; }
+}

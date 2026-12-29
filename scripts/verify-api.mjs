@@ -1,0 +1,468 @@
+// End-to-end checks of the booking, permission and plan rules against a running API.
+// It creates doctors, patients and bookings, so point it at a separate database, never at real data.
+//   node scripts/verify-api.mjs http://localhost:52700
+// Run that API with PaymentAccounts__InstaPay__Account set to a test value, and without a Vodafone Cash account.
+// ADMIN_EMAIL and ADMIN_PASSWORD must match the Admin section that API runs with.
+const base = process.argv[2];
+if (!base) throw new Error('Usage: node scripts/verify-api.mjs <api url>');
+
+const run = Date.now().toString(36);
+let passed = 0;
+const failures = [];
+const check = (name, ok, detail) => {
+  if (ok) passed++;
+  else failures.push(name);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` -> ${JSON.stringify(detail)}`}`);
+};
+
+async function call(method, path, { token, body, form } = {}) {
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${base}/api/${path}`, { method, headers, body: form ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  const text = await response.text();
+  let json;
+  try { json = JSON.parse(text); } catch { json = undefined; }
+  return { status: response.status, json, data: json?.data ?? json, key: json?.error?.messageKey };
+}
+
+// Cairo dates, the same as the API
+const cairo = (days = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(Date.now() + days * 864e5);
+const weekday = date => new Date(`${date}T12:00:00Z`).getUTCDay();
+const nextDay = (from, wanted) => { for (let i = from; ; i++) if (wanted(weekday(cairo(i)))) return cairo(i); };
+const openDate = nextDay(1, d => d !== 5);
+const friday = nextDay(1, d => d === 5);
+const PASSWORD = `Pass-${run}`;
+
+async function register(name, overrides = {}) {
+  const body = {
+    displayName: `د. اختبار ${name}`, specialtyId: 1, mobile: '01012345678', email: `${name}-${run}@example.com`, password: PASSWORD,
+    clinicName: 'عيادة الاختبار', consultationFee: 300, followupFee: 150, slug: `${name}-${run}`, pageTemplate: 0,
+    workingDays: [0, 1, 2, 3, 4, 5, 6].map(dayOfWeek => ({ dayOfWeek, isActive: dayOfWeek !== 6, fromTime: '05:00 PM', toTime: '10:00 PM' })),
+    ...overrides,
+  };
+  return { body, result: await call('POST', 'auth/register', { body }) };
+}
+
+// ── Sign-up ──
+const a = await register('a');
+check('sign-up works', a.result.data?.token, a.result);
+const A = a.result.data.token;
+const slug = a.body.slug;
+const b = await register('b');
+const B = b.result.data.token;
+check('sign-up refuses a bad link', (await register('c', { slug: '-Bad Slug' })).result.status === 400);
+const badHours = { workingDays: [{ dayOfWeek: 0, isActive: true, fromTime: '10:00 PM', toTime: '05:00 PM' }] };
+check('sign-up refuses an end before the start', (await register('d', badHours)).result.key === 'BRANCH.INVALID_HOURS');
+check('a refused sign-up leaves no account', (await call('GET', `auth/check-slug/d-${run}`)).data === true);
+check('a taken link shows as taken', (await call('GET', `auth/check-slug/${slug}`)).data === false);
+
+const branch = (await call('GET', 'branches', { token: A })).data[0];
+const online = (mobile, date, timeSlot, extra = {}) => call('POST', 'public/bookings', {
+  body: { patientName: 'مريض تجريبي', patientMobile: mobile, branchId: branch.id, appointmentDate: date, timeSlot, visitType: 0, ...extra } });
+const clinic = (token, body) => call('POST', 'appointments', { token, body: {
+  patientName: 'مريض العيادة', patientMobile: '01155550000', fkBranchId: branch.id, appointmentDate: openDate, visitType: 0, bookingSource: 1, ...body } });
+
+// ── Slots and booking ──
+const slots = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+check('15 slots of 20 minutes, from 5 to 10 PM', slots.length === 15 && slots[0] === '05:00 PM' && slots.at(-1) === '09:40 PM', slots);
+check('no slots on a day off', (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${friday}`)).data.length === 0);
+check("another doctor's link can't read this branch", (await call('GET', `public/doctors/${b.body.slug}/slots?branchId=${branch.id}&date=${openDate}`)).status === 404);
+
+const race = await Promise.all(['01100000001', '01100000002', '01100000003', '01100000004'].map(m => online(m, openDate, '17:00:00')));
+check('4 simultaneous bookings of one slot: exactly one wins', race.filter(r => r.status === 200).length === 1
+  && race.filter(r => r.key === 'BOOKING.SLOT_TAKEN').length === 3, race.map(r => [r.status, r.key]));
+check('an online booking waits for approval by default', race.find(r => r.status === 200)?.data.status === 0);
+check('the public answer carries no patient data', !JSON.stringify(race.find(r => r.status === 200)?.json).match(/patient|mobile/i));
+const left = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+check('a taken slot is no longer offered', left.length === 14 && !left.includes('05:00 PM'), left);
+
+const refused = async (name, key, request) => { const r = await request; check(name, r.status === 400 && r.key === key, [r.status, r.json]); };
+await refused('refuses a day off', 'BOOKING.DAY_CLOSED', clinic(A, { appointmentDate: friday, timeSlot: '17:00:00' }));
+await refused('refuses a past date', 'BOOKING.DATE_NOT_ALLOWED', clinic(A, { appointmentDate: '2020-01-05', timeSlot: '17:00:00' }));
+await refused('refuses a time outside the hours', 'BOOKING.OUTSIDE_HOURS', clinic(A, { timeSlot: '03:07:00' }));
+await refused('refuses a phone booking without a time', 'BOOKING.TIME_REQUIRED', clinic(A, {}));
+await refused("refuses 'online' as the clinic's own source", 'BOOKING.INVALID_SOURCE', clinic(A, { bookingSource: 0, timeSlot: '18:00:00' }));
+await refused('refuses a bad mobile number', 'BOOKING.INVALID_MOBILE', clinic(A, { patientMobile: '12345', timeSlot: '18:00:00' }));
+await refused('patients: refuses a date after the 14 days', 'BOOKING.DATE_NOT_ALLOWED',
+  online('01100000005', nextDay(15, d => d !== 5), '17:00:00'));
+
+await call('PUT', 'doctor-settings/booking', { token: A, body: { autoConfirmOnline: true, bookingWindowDays: 30 } });
+const later = await online('01100000005', nextDay(15, d => d !== 5), '17:00:00');
+check('settings: longer window and automatic confirmation apply', later.status === 200 && later.data.status === 1, later.json);
+check('settings: refuses 0 days', (await call('PUT', 'doctor-settings/booking', { token: A, body: { bookingWindowDays: 0 } })).status === 400);
+
+// ── Status order ──
+const step = (action, id, token = A) => call('POST', `appointments/${action}/${id}`, { token });
+const list = async token => (await call('GET', 'appointments', { token })).data;
+const pending = (await list(A)).find(x => x.status === 0);
+check('pending can’t be checked in', (await step('check-in', pending.id)).key === 'BOOKING.INVALID_TRANSITION');
+const edited = await call('PUT', 'appointments', { token: A, body: { ...pending, status: 4, notes: 'ملاحظة' } });
+check('an edit saves the notes and can’t change the status', edited.data.status === 0 && edited.data.notes === 'ملاحظة', edited.json);
+check('confirm works', (await step('confirm', pending.id)).status === 200);
+for (const action of ['check-in', 'no-show'])
+  check(`${action} is refused before the day comes`, (await step(action, pending.id)).key === 'BOOKING.NOT_TODAY');
+check('refuses very long notes', (await call('PUT', 'appointments', { token: A, body: { ...pending, notes: 'x'.repeat(1001) } })).key === 'BOOKING.NOTES_TOO_LONG');
+
+const phone = await clinic(A, { timeSlot: '18:00:00' });
+check("the clinic's own booking is confirmed", phone.data.status === 1, phone.json);
+const moved = await call('PUT', 'appointments', { token: A, body: { ...phone.data, timeSlot: '17:00:00' } });
+check('can’t move onto a taken slot', moved.key === 'BOOKING.SLOT_TAKEN', moved.json);
+check('can move to a free slot', (await call('PUT', 'appointments', { token: A, body: { ...phone.data, timeSlot: '18:20:00' } })).data.timeSlot === '18:20:00');
+await step('cancel', phone.data.id);
+check('a cancelled slot is free again', (await clinic(A, { timeSlot: '18:20:00', patientMobile: '01155550001' })).status === 200);
+
+const today = cairo();
+if (weekday(today) === 5) console.log('skip walk-in checks: today is a day off');
+else {
+  const walkIns = [];
+  for (const m of ['01200000001', '01200000002']) walkIns.push(await clinic(A, { bookingSource: 2, appointmentDate: today, patientMobile: m }));
+  check('two walk-ins without a time join today', walkIns.every(r => r.status === 200), walkIns.map(r => r.json));
+  // At the same time, so two arrivals can't get one number
+  await Promise.all(walkIns.map(w => step('check-in', w.data.id)));
+  await step('prioritize', walkIns[1].data.id);
+  const queue = (await call('GET', 'appointments/queue/today', { token: A })).data;
+  check('the urgent patient is first in the waiting column', queue.waiting[0].id === walkIns[1].data.id && queue.waiting.length === 2, queue.waiting);
+  check('each arrival has its own queue number', queue.waiting.map(x => x.queueNumber).sort().join() === '1,2', queue.waiting);
+  for (const action of ['start-exam', 'complete']) {
+    const r = await step(action, walkIns[1].data.id);
+    check(`${action} works in order`, r.status === 200, r.json);
+    if (action === 'start-exam') {
+      const screen = (await call('GET', 'appointments/waiting-screen', { token: A })).data;
+      check('the waiting screen shows the current and the next patient', screen.currentQueueNumber === queue.waiting[0].queueNumber
+        && screen.nextQueueNumber === queue.waiting[1].queueNumber, screen);
+    }
+  }
+  check('completed can’t be cancelled', (await step('cancel', walkIns[1].data.id)).status === 400);
+  await step('collect-fee', walkIns[0].data.id);
+  check('the fee is marked as paid', (await list(A)).find(x => x.id === walkIns[0].data.id).paymentStatus === 1);
+}
+
+// ── Appointment list ──
+const page = async (token, query) => (await call('POST', `appointments/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } })).data;
+const dayList = await page(A, `fromDate=${openDate}&toDate=${openDate}`);
+check('one day lists only that day, with names', dayList.list.length > 1 && dayList.list.every(x => x.appointmentDate.startsWith(openDate) && x.patientName && x.patientMobile), dayList.list);
+check('a mobile typed with Arabic digits finds its bookings', (await page(A, `search=${encodeURIComponent('٠١١٥٥٥٥٠٠٠١')}`)).list.map(x => x.patientMobile).join() === '01155550001');
+check('status tabs take several statuses', (await page(A, 'statuses=5&statuses=6')).list.every(x => x.status >= 5));
+const past = await page(A, `toDate=${cairo(-1)}`);
+check('nothing before the clinic opened', past.list.length === 0 && past.paginationInfo.totalItems === 0, past);
+check("another doctor's list is empty", (await page(B, `fromDate=${today}`)).list.length === 0);
+
+// ── Tenant isolation ──
+check("another doctor can't confirm this appointment", (await step('cancel', pending.id, B)).status === 404);
+check("another doctor can't book in this branch", (await clinic(B, { timeSlot: '19:00:00' })).status === 404);
+check('another doctor sees no patients', (await call('GET', 'patients', { token: B })).data.length === 0);
+
+// ── Trial limits and mass assignment ──
+const newBranch = { name: 'فرع تاني', isActive: true, consultationFee: 100, followupFee: 50, consultationDuration: 20, followupDuration: 20 };
+check('trial: second branch refused', (await call('POST', 'branches', { token: A, body: newBranch })).key === 'PLAN.LIMIT_REACHED');
+check('refuses a duration of 0', (await call('PUT', 'branches', { token: A, body: { ...branch, consultationDuration: 0 } })).status === 400);
+const me = (await call('GET', 'doctors', { token: A })).data[0];
+await call('PUT', 'doctors', { token: A, body: { ...me, bio: 'نبذة', trialEndDate: '2099-01-01T00:00:00Z', slug: 'stolen', isActive: false } });
+const after = (await call('GET', 'doctors', { token: A })).data[0];
+check('a profile update can’t extend the trial, move the link or change the state',
+  after.trialEndDate === me.trialEndDate && after.slug === me.slug && after.isActive && after.bio === 'نبذة', after);
+check('a doctor can’t delete the account row', (await call('DELETE', `doctors/${me.id}`, { token: A })).status === 403);
+check('nobody can write a WhatsApp log row', (await call('POST', 'whatsapp-messages', { token: A, body: { status: 'sent' } })).status === 403);
+const fill = await Promise.all(Array.from({ length: 34 }, (_, i) =>
+  call('POST', 'patients', { token: B, body: { name: `مريض ${i}`, mobile: `0100000${String(i).padStart(4, '0')}` } })));
+check('trial: exactly 30 of 34 simultaneous patients are added', fill.filter(r => r.status === 200).length === 30, fill.map(r => r.status));
+
+// ── Patient search ──
+const find = async (token, search) => (await call('POST', `patients/GetWithPaging?search=${encodeURIComponent(search)}`,
+  { token, body: { pageNumber: 1, pageSize: 5 } })).data;
+check('search finds part of a name', (await find(B, 'مريض 1')).paginationInfo.totalItems > 1);
+check('search finds a number typed with Arabic digits', (await find(A, '٠١١٥٥٥٥٠٠٠٠')).list[0]?.mobile === '01155550000');
+check("search never returns another clinic's patients", (await find(B, '01155550000')).paginationInfo.totalItems === 0);
+check('sign-in returns the specialty in both languages', a.result.data.specialtyName && a.result.data.specialtyNameAr, a.result.data);
+
+// ── Branches ──
+const branchList = async token => (await call('GET', 'branches', { token })).data;
+const main = (await branchList(A))[0];
+const todayCount = (await call('POST', `appointments/GetWithPaging?fromDate=${today}&toDate=${today}&branchId=${main.id}`, { token: A, body: {} })).data.list.filter(x => x.status !== 5).length;
+check("a branch counts today's bookings without the cancelled", main.todayBookingsCount === todayCount, [main.todayBookingsCount, todayCount]);
+check('a branch with bookings can’t be deleted', (r => r.status === 409 && r.key === 'BRANCH.HAS_BOOKINGS')(await call('DELETE', `branches/${main.id}`, { token: A })));
+const onlyBranch = (await branchList(B))[0];
+check('the only branch can’t be deleted', (await call('DELETE', `branches/${onlyBranch.id}`, { token: B })).key === 'BRANCH.LAST_ONE');
+check("another doctor can't delete a branch", (await call('DELETE', `branches/${main.id}`, { token: B })).status === 404);
+for (const [what, change] of [['a blank name', { name: '  ' }], ['a huge fee', { consultationFee: 1e9 }], ['a very long address', { address: 'x'.repeat(501) }],
+  ['a day listed twice', { workingDays: [main.workingDays[0], main.workingDays[0]] }]])
+  check(`a branch refuses ${what}`, (await call('PUT', 'branches', { token: A, body: { ...main, ...change } })).status === 400);
+check('a branch refuses an unknown city', (await call('PUT', 'branches', { token: A, body: { ...main, fkCityId: 999999 } })).key === 'BRANCH.INVALID_CITY');
+check('a branch refuses an empty working day', (await call('PUT', 'branches', { token: A, body: { ...main, workingDays: [null] } })).key === 'BRANCH.INVALID_HOURS');
+check('text with a NUL character is refused, not a server error', (await call('PUT', 'branches', { token: A, body: { ...main, name: 'a\u0000b' } })).status === 400);
+check('a huge page number is not a server error', (await call('POST', 'patients/GetWithPaging?pageNumber=2147483647&pageSize=2147483647', { token: A, body: {} })).status === 200);
+check('WhatsApp says it is not connected', (u => u.data?.isConnected === false && u.data.sent === 0)(await call('GET', 'whatsapp-messages/usage', { token: A })));
+check('no number can be linked while the Meta app is not set up', (r => r.status === 200 && r.data.isAvailable === false && !r.data.displayNumber)(await call('GET', 'whatsapp-account', { token: A }))
+  && (r => r.status === 400 && r.key === 'WHATSAPP.NOT_AVAILABLE')(await call('POST', 'whatsapp-account', { token: A, body: { code: 'x', businessAccountId: '100001', phoneNumberId: '100001' } })));
+check('the empty message log opens and clears', (await call('GET', 'whatsapp-messages/counts', { token: A })).data?.length === 0
+  && (await call('POST', 'whatsapp-messages/GetWithPaging?status=read', { token: A, body: { pageNumber: 1, pageSize: 10 } })).data?.list.length === 0 && (await call('DELETE', 'whatsapp-messages', { token: A })).status === 200);
+check('an unsigned message report is refused', (await call('POST', 'webhooks/whatsapp', { body: {} })).status === 403);
+
+// ── Patient file, visits and prescriptions ──
+const patientFile = (await find(A, '01155550000')).list[0];
+check('a list row has the last booking, and skips cancelled ones', /^\d{4}-\d{2}-\d{2}$/.test((await find(A, '01155550001')).list[0].lastBookingDate ?? '') && !patientFile.lastBookingDate, patientFile);
+const renamed = await call('PUT', 'patients', { token: A, body: { ...patientFile, name: ' مريض معدل ', gender: 1, chronicDiseases: ['سكر', ' سكر ', 'ضغط', ''] } });
+check('editing keeps the code and cleans the diseases', renamed.data?.name === 'مريض معدل' && renamed.data.patientCode === patientFile.patientCode
+  && renamed.data.chronicDiseases.sort().join() === 'سكر,ضغط', renamed.json);
+check('the chronic filter finds only that patient', (await call('POST', 'patients/GetWithPaging?hasChronicDisease=true', { token: A, body: {} })).data.list.map(x => x.id).join() === `${patientFile.id}`);
+check('the gender filter works', (await call('POST', 'patients/GetWithPaging?gender=1', { token: A, body: {} })).data.list.map(x => x.id).join() === `${patientFile.id}`);
+check("a patient can't take another one's mobile", (await call('PUT', 'patients', { token: A, body: { ...patientFile, mobile: '01155550001' } })).key === 'PATIENT.MOBILE_EXISTS');
+check("another doctor can't read or edit the patient", (await call('GET', `patients/${patientFile.id}`, { token: B })).status === 404
+  && (await call('PUT', 'patients', { token: B, body: { ...patientFile, name: 'سرقة' } })).status === 404);
+const saveVisit = (token, body) => call('POST', 'visits', { token, body });
+check('no visit before the examination', (await saveVisit(A, { fkAppointmentId: pending.id, notes: 'x' })).status === 400);
+const examined = (await page(A, 'statuses=4')).list[0];
+if (!examined) console.log('skip visit checks: nobody was examined today');
+else {
+  check('refuses an empty visit', (await saveVisit(A, { fkAppointmentId: examined.id, notes: '  ' })).key === 'VISIT.EMPTY');
+  check('refuses very long notes on a visit', (await saveVisit(A, { fkAppointmentId: examined.id, notes: 'x'.repeat(5001) })).key === 'VISIT.TEXT_TOO_LONG');
+  const saves = await Promise.all(['أ', 'ب'].map(notes => saveVisit(A, { fkAppointmentId: examined.id, notes, prescription: { content: 'دواء', brandingType: 0 } })));
+  check('two saves at once make one visit', saves.every(r => r.status === 200) && saves[0].data.id === saves[1].data.id, saves.map(r => r.json));
+  const visitRow = (await call('GET', `visits/${saves[0].data.id}`, { token: A })).data;
+  check('a visit reads back with what a print needs', visitRow.prescription.content === 'دواء' && visitRow.patientName && visitRow.doctorName && visitRow.branchName
+    && visitRow.visitDate.startsWith(examined.appointmentDate.slice(0, 10)), visitRow);
+  check('clearing the prescription removes it', !(await saveVisit(A, { fkAppointmentId: examined.id, notes: 'ملاحظة' })).data.prescription
+    && (await call('GET', 'prescriptions', { token: A })).data.length === 0);
+  check("another doctor can't reach the visit", (await call('GET', `visits/${visitRow.id}`, { token: B })).status === 404
+    && (await saveVisit(B, { fkAppointmentId: examined.id, notes: 'x' })).status === 404
+    && (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: B })).data.length === 0);
+  check('visits are counted on the patient', (await call('GET', `patients/${examined.fkPatientId}`, { token: A })).data.visitsCount === 1);
+
+  // The consultation that the doctor sets while writing the visit
+  const later = nextDay(14, d => d !== 5);
+  const withFollowUp = (followUp, notes = 'ملاحظة') => saveVisit(A, { fkAppointmentId: examined.id, notes, followUp: followUp && { fkBranchId: branch.id, appointmentDate: later, ...followUp } });
+  const booked = await withFollowUp({ timeSlot: '18:00:00' });
+  const followUp = booked.data?.followUp;
+  const row = (await call('GET', `appointments/${followUp?.id}`, { token: A })).data;
+  check('a consultation is booked with the visit, as a confirmed follow-up of the same patient', row?.visitType === 1 && row.status === 1 && row.feeAmount === 150
+    && row.paymentStatus === 0 && row.fkPatientId === examined.fkPatientId && row.appointmentDate.startsWith(later), [booked.json, row]);
+  check('its time is taken', !(await call('GET', `appointments/available-slots?branchId=${branch.id}&date=${later}&visitType=1`, { token: A })).data.includes('06:00 PM')
+    && (await clinic(A, { appointmentDate: later, timeSlot: '18:00:00' })).key === 'BOOKING.SLOT_TAKEN');
+  check('it comes back with the visit', [(await call('GET', `visits/${visitRow.id}`, { token: A })).data.followUp?.id,
+    (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: A })).data[0].followUp?.id].every(id => id === followUp.id));
+  const again = await Promise.all(['١', '٢'].map(notes => withFollowUp({ timeSlot: '18:00:00' }, notes)));
+  check('saving again books nothing new', again.every(r => r.data?.followUp?.id === followUp.id), again.map(r => r.json));
+  await clinic(A, { appointmentDate: later, timeSlot: '19:00:00' });
+  const refused = [await withFollowUp({ timeSlot: '19:00:00' }, 'مرفوض'), await withFollowUp({ timeSlot: '18:07:00' }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: cairo(-1) }),
+    await withFollowUp({ timeSlot: null }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
+  check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.TIME_REQUIRED,BOOKING.DAY_CLOSED', refused.map(r => r.json));
+  check('a refused consultation saves nothing of the visit', (await call('GET', `visits/${visitRow.id}`, { token: A })).data.notes !== 'مرفوض');
+  check("refuses another clinic's branch", (await withFollowUp({ timeSlot: '18:20:00', fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id })).status === 404);
+  const moved = await withFollowUp({ timeSlot: '20:00:00' });
+  check('a new time moves the same consultation', moved.data?.followUp?.id === followUp.id && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.timeSlot === '20:00:00', moved.json);
+  check('saving without it cancels it', !(await withFollowUp(null)).data.followUp && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.status === 5);
+  const second = (await withFollowUp({ timeSlot: '20:00:00' })).data?.followUp;
+  check('and a new one can be set after that', second && second.id !== followUp.id, second);
+  await call('POST', `appointments/cancel/${second.id}`, { token: A });
+  check('one cancelled from the bookings leaves the visit too', !(await call('GET', `visits/${visitRow.id}`, { token: A })).data.followUp);
+  check('a visit and a prescription can’t be deleted', (await call('DELETE', `visits/${visitRow.id}`, { token: A })).status === 403
+    && (await call('DELETE', 'prescriptions/1', { token: A })).status === 403);
+}
+check('prescriptions start in the doctor’s name', (await call('GET', 'doctor-settings/prescription', { token: A })).data.brandingType === 1);
+check('refuses an unknown prescription branding', (await call('PUT', 'doctor-settings/prescription', { token: A, body: { brandingType: 7 } })).status === 400);
+
+// ── Settings ──
+const saveProfile = (token, body) => call('PUT', 'doctors', { token, body });
+const mine = (await call('GET', 'doctors/me', { token: B })).data;
+const profile = { ...mine, displayName: '  د. اختبار ب ', whatsapp: '٠١٠٩٩٩٩٠٠٠١', phone: '02 2345 6789', yearsOfExperience: 9, bio: 'نبذة', academicTitle: 'استشاري',
+  qualifications: ['بكالوريوس', ' ', 'ماجستير', 'بكالوريوس'], services: ['حشو'], facebookUrl: 'facebook.com/test', instagramUrl: '', pageTemplate: 2, slug: 'stolen' };
+const savedProfile = (await saveProfile(B, profile)).data;
+check('the profile saves clean values', savedProfile.displayName === 'د. اختبار ب' && savedProfile.whatsapp === '01099990001' && savedProfile.phone === '0223456789'
+  && savedProfile.qualifications.join() === 'بكالوريوس,ماجستير' && savedProfile.services.join() === 'حشو' && savedProfile.facebookUrl === 'https://facebook.com/test', savedProfile);
+check('a profile update leaves the link and the template', savedProfile.slug === mine.slug && savedProfile.pageTemplate === mine.pageTemplate, savedProfile);
+check('the lists show on the public page', (await call('GET', `public/doctors/${mine.slug}`)).data.services.join() === 'حشو');
+for (const [name, change, key] of [
+  ['an empty name', { displayName: ' ' }, 'SETTINGS.NAME_REQUIRED'], ['an unknown specialty', { fkSpecialtyId: 99999 }, 'SETTINGS.INVALID_SPECIALTY'],
+  ['a bad WhatsApp number', { whatsapp: '123' }, 'BOOKING.INVALID_MOBILE'], ['a bad phone', { phone: 'abc' }, 'SETTINGS.INVALID_PHONE'],
+  ['99 years of experience', { yearsOfExperience: 99 }, 'SETTINGS.INVALID_EXPERIENCE'], ['a script as a social link', { facebookUrl: 'javascript:alert(1)//facebook.com' }, 'SETTINGS.INVALID_SOCIAL_URL'],
+  ['another site as Instagram', { instagramUrl: 'https://evil.example/instagram.com' }, 'SETTINGS.INVALID_SOCIAL_URL'], ['31 services', { services: Array.from({ length: 31 }, (_, i) => `s${i}`) }, 'SETTINGS.LIST_TOO_LONG'],
+]) check(`the profile refuses ${name}`, (r => r.status === 400 && r.key === key)(await saveProfile(B, { ...profile, ...change })));
+check("a doctor can't save another's profile", (await saveProfile(B, { ...profile, id: me.id })).status === 404);
+
+const saveSlug = (token, value) => call('PUT', 'doctors/slug', { token, body: { slug: value } });
+check('the link refuses a bad shape', (await saveSlug(B, 'Bad Link')).key === 'AUTH.INVALID_SLUG');
+check('the link refuses a taken one', (await saveSlug(B, slug)).status === 409);
+check('a new link replaces the old one', (await saveSlug(B, `new-${run}`)).data === `new-${run}` && (await call('GET', `public/doctors/new-${run}`)).status === 200
+  && (await call('GET', `public/doctors/${mine.slug}`)).status === 404);
+const linkRace = await Promise.all([saveSlug(A, `race-${run}`), saveSlug(B, `race-${run}`)]);
+check('two doctors can’t take one link together', linkRace.map(r => r.status).sort().join() === '200,409', linkRace.map(r => r.json));
+await saveSlug(A, slug);
+
+const booking = { autoConfirmOnline: false, bookingWindowDays: 14, acceptCash: false, acceptElectronic: true, notifyMobile: '+20 101 234 5678' };
+const saveBooking = body => call('PUT', 'doctor-settings/booking', { token: A, body });
+check('booking settings save', (await saveBooking(booking)).data.notifyMobile === '01012345678');
+check('one payment method has to stay on', (await saveBooking({ ...booking, acceptElectronic: false })).key === 'SETTINGS.PAYMENT_METHOD_REQUIRED');
+check('refuses a bad alert number', (await saveBooking({ ...booking, notifyMobile: '12' })).key === 'BOOKING.INVALID_MOBILE');
+check('a booking can’t use a method that is off', (await clinic(A, { timeSlot: '20:20:00', paymentMethod: 0, patientMobile: '01155550010' })).key === 'BOOKING.PAYMENT_NOT_ACCEPTED');
+const electronic = await clinic(A, { timeSlot: '20:20:00', paymentMethod: 1, patientMobile: '01155550010' });
+check('and can use one that is on', electronic.status === 200, electronic.json);
+await saveBooking({ ...booking, acceptCash: true });
+check('a domain is checked', (await call('PUT', 'doctor-settings/domain', { token: A, body: { customDomain: 'http://x' } })).key === 'SETTINGS.INVALID_DOMAIN'
+  && (await call('PUT', 'doctor-settings/domain', { token: A, body: { customDomain: 'WWW.Example.com' } })).data.customDomain === 'www.example.com');
+
+const refer = (token, extra = {}) => call('POST', 'referrals', { token, body: { colleagueName: 'د. زميل', colleagueMobile: '01055554444', status: 'rewarded', ...extra } });
+const referral = await refer(A);
+check('a referral starts pending, whatever the request says', referral.data?.status === 'pending', referral.json);
+check('the same colleague only once', (await refer(A)).key === 'REFERRAL.ALREADY_SENT');
+check('refuses a referral with a bad mobile', (await refer(A, { colleagueMobile: '1' })).key === 'BOOKING.INVALID_MOBILE');
+check('a doctor can’t change a referral', (await call('PUT', 'referrals', { token: A, body: { ...referral.data, status: 'rewarded' } })).status === 403);
+check("another doctor doesn't see it", (await call('GET', 'referrals', { token: B })).data.length === 0);
+
+// ── Page editor ──
+const editor = (await call('GET', 'page-editor', { token: A })).data;
+const publicPage = async () => (await call('GET', `public/doctors/${slug}`)).data;
+check('the editor starts from the published page', !editor.hasDraft && editor.content.pageSections.length === 10 && editor.page.displayName && editor.publishedAt, editor);
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)]);
+const upload = (content, name, type, fields = {}) => {
+  const form = new FormData();
+  form.append('file', new Blob([content], { type }), name);
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  return form;
+};
+const sendPhoto = (token, content) => call('POST', 'page-editor/photos', { token, form: upload(content, 'photo.png', 'image/png') });
+const photoUrl = (await sendPhoto(A, png)).data;
+check('a portfolio photo uploads', photoUrl?.includes('/uploads/portfolio/'), photoUrl);
+check('a page that only claims to be a photo is refused', (await sendPhoto(A, '<script>')).key === 'FILE.INVALID_TYPE');
+const content = {
+  ...editor.content, pageTemplate: 2, pageTextAr: { bio: ' عنوان ', patientMessage: 'رسالة', patientPromise: '' },
+  pageSections: [...editor.content.pageSections].reverse().map(s => ({ ...s, isEnabled: s.sectionKey !== 'about' })),
+  portfolioItems: [
+    { itemType: 4, title: 'سؤال', text: 'إجابة' }, { itemType: 0, url: 'https://youtu.be/dQw4w9WgXcQ' }, { itemType: 1, title: 'حالة', text: '+500' },
+    { itemType: 2, url: photoUrl }, { itemType: 3, title: 'منى', text: 'ممتاز', hasConsent: true },
+  ],
+};
+const saveDraft = (token, extra = {}) => call('PUT', 'page-editor/draft', { token, body: { ...content, ...extra } });
+const publicBefore = JSON.stringify(await publicPage());
+const draft = await saveDraft(A);
+check('a draft saves', draft.data?.hasDraft && draft.data.content.pageTextAr.bio === 'عنوان' && draft.data.content.portfolioItems.length === 5, draft.json);
+check('patients never see a draft', JSON.stringify(await publicPage()) === publicBefore);
+check('the draft comes back later', (await call('GET', 'page-editor', { token: A })).data.content.pageTemplate === 2);
+check("another doctor doesn't get it", !(await call('GET', 'page-editor', { token: B })).data.hasDraft);
+const item = (extra) => ({ portfolioItems: [extra] });
+for (const [name, extra, key] of [
+  ['hiding the booking', { pageSections: content.pageSections.map(s => ({ ...s, isEnabled: s.sectionKey !== 'booking' })) }, 'PROFILE_PAGE.SECTION_REQUIRED'],
+  ['hiding the top of the page', { pageSections: content.pageSections.map(s => ({ ...s, isEnabled: s.sectionKey !== 'hero' })) }, 'PROFILE_PAGE.SECTION_REQUIRED'],
+  ['a missing section', { pageSections: content.pageSections.slice(1) }, 'PROFILE_PAGE.INVALID_SECTIONS'],
+  ['an unknown section', { pageSections: [...content.pageSections.slice(1), { sectionKey: 'x', isEnabled: true }] }, 'PROFILE_PAGE.INVALID_SECTIONS'],
+  ['an unknown template', { pageTemplate: 9 }, 'PROFILE_PAGE.INVALID_TEMPLATE'],
+  ['a long headline', { pageTextAr: { bio: 'x'.repeat(161) } }, 'SETTINGS.TEXT_TOO_LONG'],
+  ['a script as a video', item({ itemType: 0, url: 'javascript:alert(1)//youtu.be/dQw4w9WgXcQ' }), 'PROFILE_PAGE.INVALID_VIDEO'],
+  ['a video from elsewhere', item({ itemType: 0, url: 'https://evil.example/watch?v=dQw4w9WgXcQ' }), 'PROFILE_PAGE.INVALID_VIDEO'],
+  ['an outside photo', item({ itemType: 2, url: 'https://evil.example/a.png' }), 'PROFILE_PAGE.INVALID_PHOTO'],
+  ["another doctor's photo", item({ itemType: 2, url: photoUrl.replace(/portfolio\/\d+/, 'portfolio/999999') }), 'PROFILE_PAGE.INVALID_PHOTO'],
+  ['a review without consent', item({ itemType: 3, title: 'منى', text: 'ممتاز' }), 'PROFILE_PAGE.CONSENT_REQUIRED'],
+  ['a question without an answer', item({ itemType: 4, title: 'سؤال' }), 'PROFILE_PAGE.ITEM_INCOMPLETE'],
+  ['21 questions', { portfolioItems: Array.from({ length: 21 }, () => ({ itemType: 4, title: 'س', text: 'ج' })) }, 'PROFILE_PAGE.TOO_MANY_ITEMS'],
+]) check(`the page refuses ${name}`, (r => r.status === 400 && r.key === key)(await saveDraft(A, extra)));
+const published = await call('POST', 'page-editor/publish', { token: A, body: content });
+const live = await publicPage();
+check('publishing puts it online and ends the draft', published.data && !published.data.hasDraft && live.pageTemplate === 2 && live.pageSections[0].sectionKey === 'booking'
+  && !live.pageSections.find(s => s.sectionKey === 'about').isEnabled && live.pageTextAr.bio === 'عنوان' && live.portfolioItems.length === 5
+  && live.portfolioItems.find(i => i.itemType === 1).text === '+500', live);
+await call('POST', 'page-editor/publish', { token: A, body: content });
+check('publishing twice repeats nothing', (await publicPage()).portfolioItems.length === 5);
+check('the public page tells how booking works, and nothing private', live.bookingWindowDays === 14 && live.autoConfirmOnline === false && live.acceptCash === true
+  && !JSON.stringify(live).match(/email|password|"id":\d+,"displayName"/i), live);
+
+// ── Uploads and payment ──
+const html = await call('PUT', 'doctors/photo', { token: A, form: upload('<script>alert(1)</script>', 'x.html', 'image/png') });
+check('refuses HTML sent as an image', html.key === 'FILE.INVALID_TYPE', html.json);
+const photo = await call('PUT', 'doctors/photo', { token: A, form: upload(png, 'x.html', 'image/png') });
+check('names the photo by its content', /^\/uploads\/doctors\/.+\.png$/.test(photo.data), photo.json);
+check('serves the photo', (await fetch(base + photo.data)).status === 200);
+const large = new Uint8Array(4 * 1024 * 1024 + 1); large.set(png);
+check('refuses a photo over 4 MB', (await call('PUT', 'doctors/photo', { token: A, form: upload(large, 'x.png', 'image/png') })).key === 'FILE.TOO_LARGE');
+
+check('plans come from the database', (await call('GET', 'subscriptions/plans')).data.map(p => p.priceMonthly).join() === '499,999,2499');
+const receipt = fields => call('POST', 'subscriptions/upload-receipt', { token: A, form: upload(png, 'r.png', 'image/png', fields) });
+check('refuses a receipt without a plan', (await receipt({})).status === 400);
+for (const [name, fields, key] of [
+  ['the trial as a plan', { plan: 0, billingCycle: 0, paymentMethod: 'instapay' }, 'PLAN.INVALID_CHOICE'],
+  ['a yearly plan without a yearly price', { plan: 2, billingCycle: 1, paymentMethod: 'instapay' }, 'PLAN.NO_ANNUAL_PRICE'],
+  ['a payment method that isn’t set up', { plan: 2, billingCycle: 0, paymentMethod: 'vodafone_cash' }, 'PLAN.METHOD_NOT_AVAILABLE'],
+]) check(`refuses ${name}`, (await receipt(fields)).key === key);
+check('refuses a receipt that isn’t an image', (await call('POST', 'subscriptions/upload-receipt', { token: A, form: upload('<b>x</b>', 'r.png', 'image/png', { plan: 2, billingCycle: 0, paymentMethod: 'instapay' }) })).key === 'FILE.INVALID_TYPE');
+check('lists the accounts that are set up', (await call('GET', 'subscriptions/payment-accounts', { token: A })).data.map(x => x.method).join() === 'instapay');
+const paid = await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
+check('accepts a receipt for Pro', paid.status === 200, paid.json);
+check('a second receipt waits for the first', (await receipt({ plan: 1, billingCycle: 0, paymentMethod: 'instapay' })).key === 'PLAN.ALREADY_PENDING');
+const usage = (await call('GET', 'subscriptions/plan-limits', { token: A })).data;
+check('the trial limits stay until the review', usage.plan === 0 && usage.branches.limit === 1, usage);
+
+const adminLogin = await call('POST', 'auth/login-admin', { body: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } });
+const ADMIN = adminLogin.data?.token;
+check('admin signs in', ADMIN, adminLogin.json);
+const review = (await call('POST', 'admin/subscriptions/GetWithPaging', { token: ADMIN, body: { pageNumber: 1, pageSize: 50 } })).data.list.find(s => s.doctorEmail === a.body.email);
+check('the admin sees what was asked for', review.requestedPlan === 2 && review.paymentMethod === 'instapay', review);
+check('the admin opens the receipt', (await call('GET', `admin/subscriptions/${review.id}/receipt`, { token: ADMIN })).status === 200);
+check('a doctor can’t open it', (await call('GET', `admin/subscriptions/${review.id}/receipt`, { token: A })).status === 403);
+await call('POST', `admin/subscriptions/${review.id}/reject`, { token: ADMIN });
+const rejected = (await call('GET', 'subscriptions/current', { token: A })).data;
+check('the doctor learns that the receipt was rejected', rejected.status === 0 && !!rejected.receiptRejectedAt, rejected);
+await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
+check('a new receipt clears the rejection', (await call('GET', 'subscriptions/current', { token: A })).data.receiptRejectedAt == null);
+await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
+check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
+
+// ── Demo requests of the company pages ──
+const demo = { clinicType: 0, name: 'د. منى', mobile: '٠١٠٥٥٥٥' + String(Date.now()).slice(-4), contactTime: 2 };
+const sendDemo = fields => call('POST', 'public/demo-requests', { body: { ...demo, ...fields } });
+check('accepts a demo request', (await sendDemo({})).status === 200);
+check('refuses one without a name', (await sendDemo({ name: ' ' })).status === 400);
+check('refuses a wrong mobile', (await sendDemo({ mobile: '123' })).status === 400);
+check('refuses an unknown clinic type', (await sendDemo({ clinicType: 9 })).status === 400);
+await sendDemo({ note: 'فرعين' });
+const demos = (query, token = ADMIN) => call('POST', `admin/demo-requests/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } });
+const waiting = (await demos(`search=${demo.mobile.slice(-4)}&isContacted=false`)).data.list;
+check('sending it twice keeps one request, with the last answers', waiting.length === 1 && waiting[0].note === 'فرعين' && waiting[0].mobile.startsWith('010'), waiting);
+check('a doctor can’t read them', (await demos('', A)).status === 403);
+await call('PUT', `admin/demo-requests/${waiting[0].id}/contacted?value=true`, { token: ADMIN });
+check('the admin closes it', (await demos(`search=${demo.mobile.slice(-4)}&isContacted=false`)).data.list.length === 0);
+
+// ── Assistant ──
+const assistantBody = { name: 'مساعد', email: `assistant-${run}@example.com`, password: PASSWORD, isActive: true };
+const created = await call('POST', 'assistants', { token: A, body: assistantBody });
+check('the doctor adds an assistant', created.status === 200, created.json);
+const signIn = await call('POST', 'auth/login-assistant', { body: { email: assistantBody.email, password: PASSWORD } });
+const S = signIn.data.token;
+check('assistant signs in', S && signIn.data.role === 1, signIn.json);
+for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches', 'doctor-settings/payment-methods'])
+  check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
+check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'subscriptions/current',
+  'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'whatsapp-messages/counts', 'whatsapp-account', 'dashboard/overview', 'branches/1'])
+  check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
+check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
+check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);
+
+// ── Sessions ──
+const refresh = refreshToken => call('POST', 'auth/refresh', { body: { refreshToken } });
+check('a made-up refresh token is refused', (await refresh('made-up')).status === 401);
+const renewed = await refresh(signIn.data.refreshToken);
+check('a real one renews the assistant as the assistant', renewed.data?.role === 1 && renewed.data.displayName === 'مساعد', renewed.json);
+check('it works only once', (await refresh(signIn.data.refreshToken)).status === 401);
+check('reusing it ends the newer session too', (await refresh(renewed.data.refreshToken)).status === 401);
+await call('PUT', 'assistants', { token: A, body: { ...created.data, isActive: false } });
+check('a deactivated assistant is stopped at once', (await call('GET', 'appointments', { token: S })).status === 401);
+check('no token gives 401 with an error body', (r => r.status === 401 && r.key === 'AUTH.UNAUTHORIZED')(await call('GET', 'patients')));
+
+// ── Password ──
+console.log('waiting a minute: sign-in requests are limited');
+await new Promise(resolve => setTimeout(resolve, 61_000));
+const changePassword = (token, currentPassword, newPassword) => call('PUT', 'auth/password', { token, body: { currentPassword, newPassword } });
+check('the current password has to be right', (await changePassword(A, 'wrong-one', 'Another-123')).key === 'AUTH.WRONG_PASSWORD');
+check('the new password has to be new', (await changePassword(A, PASSWORD, PASSWORD)).key === 'AUTH.SAME_PASSWORD');
+check('and 8 characters long', (await changePassword(A, PASSWORD, 'short')).status === 400);
+const changed = await changePassword(A, PASSWORD, 'Another-123');
+check('the password changes', changed.data?.token, changed.json);
+check('the old sign-in ends at once', (await call('GET', 'patients', { token: A })).status === 401 && (await refresh(a.result.data.refreshToken)).status === 401);
+check('this device stays signed in', (await call('GET', 'patients', { token: changed.data.token })).status === 200);
+check('only the new password signs in', !(await call('POST', 'auth/login', { body: { email: a.body.email, password: PASSWORD } })).data?.token
+  && (await call('POST', 'auth/login', { body: { email: a.body.email, password: 'Another-123' } })).data?.token);
+
+let limited = false;
+for (let i = 0; i < 12 && !limited; i++) limited = (await call('POST', 'auth/login', { body: { email: a.body.email, password: 'wrong' } })).status === 429;
+check('repeated wrong passwords are slowed down', limited);
+
+console.log(`\n${passed} passed, ${failures.length} failed`);
+process.exitCode = failures.length ? 1 : 0;

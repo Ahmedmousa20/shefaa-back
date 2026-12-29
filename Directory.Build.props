@@ -1,0 +1,12 @@
+<Project>
+
+  <PropertyGroup>
+    <!--
+      NU1903: AutoMapper 13.0.1 has a known high-severity advisory (GHSA-6vhm-j9h7-f9gh).
+      Suppressed so EF tooling in the Package Manager Console doesn't abort on the warning.
+      TODO: upgrade or replace AutoMapper, then remove this suppression.
+    -->
+    <NoWarn>$(NoWarn);NU1903</NoWarn>
+  </PropertyGroup>
+
+</Project>
