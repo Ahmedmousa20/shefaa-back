@@ -2,6 +2,7 @@ using AutoMapper;
 using Sehatak.Application.Generic;
 using Sehatak.Application.Modules.Appointment;
 using Sehatak.Application.Modules.Drug;
+using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Prescription;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
@@ -23,6 +24,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
     private readonly IAppointmentRepository _appointmentRepo;
     private readonly IAppointmentService _appointmentService;
     private readonly IDrugService _drugService;
+    private readonly IClinicFileService _files;
     private readonly IUnitOfWork _unitOfWork;
 
     public VisitService(
@@ -30,6 +32,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
         IAppointmentRepository appointmentRepo,
         IAppointmentService appointmentService,
         IDrugService drugService,
+        IClinicFileService files,
         IUnitOfWork unitOfWork,
         IMapper mapper)
         : base(repository, mapper)
@@ -37,6 +40,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
         _appointmentRepo = appointmentRepo;
         _appointmentService = appointmentService;
         _drugService = drugService;
+        _files = files;
         _unitOfWork = unitOfWork;
     }
 
@@ -63,7 +67,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
         {
             if (!Enum.IsDefined(model.Prescription.BrandingType))
                 throw new BusinessValidationException("Unknown prescription branding.");
-            PrescriptionRules.Validate(model.Prescription.Items);
+            PrescriptionRules.Validate(model.Prescription);
         }
 
         var appointmentId = model.FkAppointmentId ?? 0;
@@ -71,9 +75,14 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             ?? throw new NotFoundException("Appointment", appointmentId);
         if ((AppointmentStatus)appointment.Status is not (AppointmentStatus.WithDoctor or AppointmentStatus.Completed))
             throw new BusinessValidationException("The examination hasn't started yet.", "VISIT.NOT_STARTED");
+        if (model.Prescription?.Photos.Any(name => !_files.Exists(ClinicFolders.Medical, appointment.FkDoctorId, name)) == true)
+            throw new BusinessValidationException("Attach the file again.", "FILE.NOT_FOUND");
+
+        var visitEnded = (AppointmentStatus)appointment.Status == AppointmentStatus.Completed;
+        List<string> oldPhotos = [];
 
         // The lock keeps two saves of the same appointment from adding two visits or two follow-ups
-        return await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        var saved = await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             var stored = await _repository.GetByAppointmentAsync(appointmentId);
             if (stored == null)
@@ -89,17 +98,25 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
                 await _repository.AddAsync(stored);
             }
 
+            oldPhotos = stored.Prescriptions.MaxBy(p => p.Id)?.Photos ?? [];
             stored.Notes = notes;
             SetRequests(stored, requests);
-            await SetPrescriptionAsync(stored, model.Prescription,
-                visitEnded: (AppointmentStatus)appointment.Status == AppointmentStatus.Completed);
+            await SetPrescriptionAsync(stored, model.Prescription, visitEnded);
             await _repository.SaveChangesAsync();
 
             var followUp = await _appointmentService.SaveFollowUpAsync(appointment, model.FollowUp);
-            var saved = _mapper.Map<VisitModel>(stored);
-            saved.FollowUp = followUp;
-            return saved;
+            var result = _mapper.Map<VisitModel>(stored);
+            result.FollowUp = followUp;
+            return result;
         }, $"visit:{appointmentId}");
+
+        // After the end of the visit a removed photo stays, because the log of changes shows it
+        if (!visitEnded)
+        {
+            foreach (var name in oldPhotos.Except(model.Prescription?.Photos ?? []))
+                _files.Delete(ClinicFolders.Medical, appointment.FkDoctorId, name);
+        }
+        return saved;
     }
 
     // One prescription for each visit; saving the visit without it removes it
@@ -117,8 +134,6 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             return;
         }
 
-        PrescriptionRules.EnsureNotEmpty(model.Items.Count, photosCount: 0);
-
         if (prescription == null)
         {
             prescription = new Core.Entities.Prescription { FkPatientId = visit.FkPatientId, FkDoctorId = visit.FkDoctorId };
@@ -130,7 +145,7 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
             item.FkDrugId = await _drugService.GetOrAddOwnAsync(item.DrugName, visit.FkDoctorId);
 
         prescription.BrandingType = (int)model.BrandingType;
-        PrescriptionRules.SetItems(prescription, model.Items, visitEnded);
+        PrescriptionRules.Update(prescription, model.Items, model.Photos, visitEnded);
     }
 
     private static void SetRequests(Core.Entities.Visit visit, List<VisitRequestModel> requests)

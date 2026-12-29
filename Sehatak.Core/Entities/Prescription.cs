@@ -23,6 +23,10 @@ public class Prescription : TransactionEntityBase
     [Column("branding_type")]
     public int BrandingType { get; set; } // 0=Sehatak, 1=Doctor
 
+    /// <summary>The file names of the pictures or PDFs of a prescription written on paper, in the clinic's medical folder.</summary>
+    [Column("photos")]
+    public List<string> Photos { get; set; } = [];
+
     // Navigation
     [ForeignKey("FkVisitId")]
     public Visit? Visit { get; set; }

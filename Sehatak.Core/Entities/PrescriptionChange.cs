@@ -17,6 +17,9 @@ public class PrescriptionChange : EntityBase
     [Column("previous_items", TypeName = "jsonb")]
     public string PreviousItems { get; set; } = null!;
 
+    [Column("previous_photos")]
+    public List<string> PreviousPhotos { get; set; } = [];
+
     // Navigation
     [ForeignKey("FkPrescriptionId")]
     public Prescription? Prescription { get; set; }

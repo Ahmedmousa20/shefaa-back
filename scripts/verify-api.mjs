@@ -479,6 +479,23 @@ else {
   check('a change in the list leaves the written prescription', (await search(`zz${run}`)).some(d => d.tradeNameEn === drugNames[0].toUpperCase())
     && (await reading()).prescription.items[0].drugName === drugNames[0]);
   check('before the end it can be removed', !(await saveVisit(A, { fkAppointmentId: id, notes: 'x' })).data.prescription && !(await reading()).prescription);
+
+  const addPhoto = async (token = A, content = png) => call('POST', 'prescriptions/photos', { token, form: upload(content, 'x.png', 'image/png') });
+  const photo = (await addPhoto()).data;
+  const withPhotos = (photos, items = []) => saveVisit(A, { fkAppointmentId: id, prescription: { items, photos, brandingType: 1 } });
+  const openPhoto = async (name, token) => (await call('GET', `prescriptions/photos?name=${encodeURIComponent(name)}`, { token })).status;
+  check('a photo alone is a prescription', (await withPhotos([photo])).data?.prescription.photos.join() === photo && (await reading()).prescription.photos.join() === photo);
+  check('the doctor opens the photo, another doctor and a visitor can’t', (await openPhoto(photo, A)) === 200 && (await openPhoto(photo, B)) === 404 && (await openPhoto(photo)) === 401);
+  check('a photo name can’t lead to another folder', (await openPhoto(`../${photo}`, B)) === 404 && (await withPhotos([`../medical/${photo}`])).key === 'FILE.NOT_FOUND');
+  check('another doctor’s photo can’t be saved here', (await withPhotos([(await addPhoto(B)).data])).key === 'FILE.NOT_FOUND');
+  check('refuses a file that isn’t a picture or a PDF', (await addPhoto(A, '<b>x</b>')).key === 'FILE.INVALID_IMAGE_OR_PDF');
+  check('refuses too many photos', (await withPhotos(Array(11).fill(photo))).key === 'PRESCRIPTION.TOO_MANY_PHOTOS');
+  const second = (await addPhoto()).data;
+  await withPhotos([second], [line]);
+  check('during the visit a removed photo is deleted, and drugs and photos go together', (await openPhoto(photo, A)) === 404
+    && (await reading()).prescription.items.length === 1 && (await reading()).prescription.photos.join() === second);
+  await saveVisit(A, { fkAppointmentId: id, notes: 'x' });
+
   const rewritten = (await prescribe([line], { notes: 'x' })).data.prescription;
   const changes = async token => (await call('GET', `prescriptions/${rewritten.id}/changes`, { token })).data;
   await prescribe([{ ...line, dose: 'قرصين' }]);
@@ -489,6 +506,10 @@ else {
   await prescribe((await reading()).prescription.items);
   const logged = await changes(A);
   check('an edit after the end keeps the version before it, and an equal save logs nothing', logged.length === 1 && logged[0].items.length === 1 && logged[0].items[0].dose === 'قرصين', logged);
+  const late = (await addPhoto()).data;
+  await withPhotos([late], [line]);
+  await withPhotos([], [line]);
+  check('a photo removed after the end stays in the log', (await changes(A))[0].photos.join() === late && (await openPhoto(late, A)) === 200);
   check('another doctor can’t read the log', (await changes(B)).length === 0);
 }
 
@@ -517,7 +538,7 @@ check('assistant signs in', S && signIn.data.role === 1, signIn.json);
 for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches', 'doctor-settings/payment-methods'])
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
-for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'drugs/search?q=pan', 'prescriptions/1/changes', 'admin/drugs/status', 'subscriptions/current',
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'drugs/search?q=pan', 'prescriptions/1/changes', 'prescriptions/photos?name=x.jpg', 'admin/drugs/status', 'subscriptions/current',
   'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'whatsapp-messages/counts', 'whatsapp-account', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);

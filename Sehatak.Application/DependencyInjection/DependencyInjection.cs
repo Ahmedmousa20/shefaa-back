@@ -86,6 +86,7 @@ public static class DependencyInjection
         services.AddScoped<ISlugService, SlugService>();
         services.AddScoped<IDoctorSettingService, DoctorSettingService>();
         services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddScoped<IClinicFileService, ClinicFileService>();
         services.AddScoped<IPaymentAttachmentService, PaymentAttachmentService>();
 
         // ── Lookup Services ──

@@ -10,6 +10,7 @@ namespace Sehatak.Application.Modules.Prescription;
 public static class PrescriptionRules
 {
     public const int MaxItems = 30;
+    public const int MaxPhotos = 10;
     private const int MaxNameLength = 200;
     private const int MaxChoiceLength = 100;
     private const int MaxTextLength = 500;
@@ -18,8 +19,11 @@ public static class PrescriptionRules
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Trims the texts and refuses what can't be saved.</summary>
-    public static void Validate(List<PrescriptionItemModel> items)
+    public static void Validate(PrescriptionModel model)
     {
+        var items = model.Items;
+        if (model.Photos.Count > MaxPhotos)
+            throw new BusinessValidationException($"Up to {MaxPhotos} photos in one prescription.", "PRESCRIPTION.TOO_MANY_PHOTOS");
         if (items.Count > MaxItems)
             throw new BusinessValidationException($"Up to {MaxItems} drugs in one prescription.", "PRESCRIPTION.TOO_MANY");
 
@@ -34,26 +38,24 @@ public static class PrescriptionRules
             item.Instructions = Clean(item.Instructions, MaxTextLength);
             item.Notes = Clean(item.Notes, MaxTextLength);
         }
-    }
 
-    /// <summary>A prescription has at least one drug or one photo.</summary>
-    public static void EnsureNotEmpty(int itemsCount, int photosCount)
-    {
-        if (itemsCount == 0 && photosCount == 0)
+        if (items.Count == 0 && model.Photos.Count == 0)
             throw new BusinessValidationException("Add a drug or a photo of the prescription.", "PRESCRIPTION.EMPTY");
     }
 
     /// <summary>
-    /// Puts the new items in the prescription. Once the visit has ended, the items it had before are kept as a change.
+    /// Puts the new items and photos in the prescription. Once the visit has ended, what it had before is kept as a change.
     /// </summary>
-    public static void SetItems(Core.Entities.Prescription prescription, List<PrescriptionItemModel> items, bool visitEnded)
+    public static void Update(
+        Core.Entities.Prescription prescription, List<PrescriptionItemModel> items, List<string> photos, bool visitEnded)
     {
         var previous = ToJson(prescription.Items.OrderBy(i => i.SortOrder).Select(ToModel));
-        if (previous == ToJson(items)) return;
+        if (previous == ToJson(items) && prescription.Photos.SequenceEqual(photos)) return;
 
-        if (visitEnded && prescription.Items.Count > 0)
-            prescription.Changes.Add(new PrescriptionChange { PreviousItems = previous });
+        if (visitEnded && (prescription.Items.Count > 0 || prescription.Photos.Count > 0))
+            prescription.Changes.Add(new PrescriptionChange { PreviousItems = previous, PreviousPhotos = prescription.Photos });
 
+        prescription.Photos = photos;
         prescription.Items.Clear();
         foreach (var item in items)
         {
@@ -75,7 +77,8 @@ public static class PrescriptionRules
     public static PrescriptionChangeModel ToModel(PrescriptionChange change) => new()
     {
         ChangedAt = change.ChangedAt,
-        Items = JsonSerializer.Deserialize<List<PrescriptionItemModel>>(change.PreviousItems, Json)!
+        Items = JsonSerializer.Deserialize<List<PrescriptionItemModel>>(change.PreviousItems, Json)!,
+        Photos = change.PreviousPhotos
     };
 
     // Without the id and the form, which say nothing about what the doctor wrote
