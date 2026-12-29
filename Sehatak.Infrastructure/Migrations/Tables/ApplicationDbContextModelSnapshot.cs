@@ -20,6 +20,7 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Sehatak.Core.Entities.Appointment", b =>
@@ -685,6 +686,147 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.ToTable("doctor_settings", (string)null);
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.Drug", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<int?>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int>("Form")
+                        .HasColumnType("integer")
+                        .HasColumnName("form");
+
+                    b.Property<string>("GenericName")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("generic_name");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<string>("Manufacturer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("manufacturer");
+
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("search_text");
+
+                    b.Property<string>("Strength")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("strength");
+
+                    b.Property<string>("TradeNameAr")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("trade_name_ar");
+
+                    b.Property<string>("TradeNameEn")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("trade_name_en");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_drugs_fk_doctor_id");
+
+                    b.HasIndex("SearchText")
+                        .HasDatabaseName("ix_drugs_search_text");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("SearchText"), new[] { "gin_trgm_ops" });
+
+                    b.ToTable("drugs");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.DrugImport", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Added")
+                        .HasColumnType("integer")
+                        .HasColumnName("added");
+
+                    b.Property<uint>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int?>("CreationUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creation_user_id");
+
+                    b.Property<DateTime?>("LastUpdateDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_update_date");
+
+                    b.Property<int?>("LastUpdateUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_update_user_id");
+
+                    b.Property<int>("Rejected")
+                        .HasColumnType("integer")
+                        .HasColumnName("rejected");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("source");
+
+                    b.Property<int>("Updated")
+                        .HasColumnType("integer")
+                        .HasColumnName("updated");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("drug_imports");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Lookup.City", b =>
                 {
                     b.Property<int>("Id")
@@ -1025,6 +1167,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateOnly?>("BirthDate")
+                        .HasColumnType("date")
+                        .HasColumnName("birth_date");
+
                     b.Property<uint>("ConcurrencyVersion")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -1178,7 +1324,6 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnName("xmin");
 
                     b.Property<string>("Content")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("content");
 
@@ -1222,6 +1367,104 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasDatabaseName("ix_prescriptions_fk_visit_id");
 
                     b.ToTable("prescriptions");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PrescriptionChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<int>("FkPrescriptionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_prescription_id");
+
+                    b.Property<string>("PreviousItems")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("previous_items");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkPrescriptionId")
+                        .HasDatabaseName("ix_prescription_changes_fk_prescription_id");
+
+                    b.ToTable("prescription_changes");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PrescriptionItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Dose")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("dose");
+
+                    b.Property<string>("DrugNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("drug_name_snapshot");
+
+                    b.Property<string>("Duration")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("duration");
+
+                    b.Property<int?>("FkDrugId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_drug_id");
+
+                    b.Property<int>("FkPrescriptionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_prescription_id");
+
+                    b.Property<string>("Frequency")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("frequency");
+
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("instructions");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Timing")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("timing");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDrugId")
+                        .HasDatabaseName("ix_prescription_items_fk_drug_id");
+
+                    b.HasIndex("FkPrescriptionId")
+                        .HasDatabaseName("ix_prescription_items_fk_prescription_id");
+
+                    b.ToTable("prescription_items");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.Referral", b =>
@@ -1515,6 +1758,41 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasDatabaseName("ix_visit_attachments_fk_visit_id");
 
                     b.ToTable("visit_attachments");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.VisitRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("FkVisitId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_visit_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("RequestType")
+                        .HasColumnType("integer")
+                        .HasColumnName("request_type");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkVisitId")
+                        .HasDatabaseName("ix_visit_requests_fk_visit_id");
+
+                    b.ToTable("visit_requests");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.WhatsAppAccount", b =>
@@ -1931,6 +2209,17 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Doctor");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.Drug", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_drugs_doctors_fk_doctor_id");
+
+                    b.Navigation("Doctor");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Lookup.City", b =>
                 {
                     b.HasOne("Sehatak.Core.Entities.Lookup.Governorate", "Governorate")
@@ -2044,6 +2333,38 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Visit");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.PrescriptionChange", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Prescription", "Prescription")
+                        .WithMany("Changes")
+                        .HasForeignKey("FkPrescriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_changes_prescriptions_fk_prescription_id");
+
+                    b.Navigation("Prescription");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.PrescriptionItem", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Drug", "Drug")
+                        .WithMany()
+                        .HasForeignKey("FkDrugId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_prescription_items_drugs_fk_drug_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Prescription", "Prescription")
+                        .WithMany("Items")
+                        .HasForeignKey("FkPrescriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_items_prescriptions_fk_prescription_id");
+
+                    b.Navigation("Drug");
+
+                    b.Navigation("Prescription");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Referral", b =>
                 {
                     b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
@@ -2124,6 +2445,18 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_visit_attachments_visits_fk_visit_id");
+
+                    b.Navigation("Visit");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.VisitRequest", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Visit", "Visit")
+                        .WithMany("Requests")
+                        .HasForeignKey("FkVisitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_visit_requests_visits_fk_visit_id");
 
                     b.Navigation("Visit");
                 });
@@ -2254,11 +2587,20 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.Navigation("Visits");
                 });
 
+            modelBuilder.Entity("Sehatak.Core.Entities.Prescription", b =>
+                {
+                    b.Navigation("Changes");
+
+                    b.Navigation("Items");
+                });
+
             modelBuilder.Entity("Sehatak.Core.Entities.Visit", b =>
                 {
                     b.Navigation("Attachments");
 
                     b.Navigation("Prescriptions");
+
+                    b.Navigation("Requests");
                 });
 #pragma warning restore 612, 618
         }

@@ -8,7 +8,9 @@ public class PrescriptionModel
     public int FkVisitId { get; set; }
     public int FkPatientId { get; set; }
     public int FkDoctorId { get; set; }
-    public string Content { get; set; } = string.Empty;
+    /// <summary>The text of a prescription from before the items. Ignored when saving.</summary>
+    public string? Content { get; set; }
+    public List<PrescriptionItemModel> Items { get; set; } = [];
     public PrescriptionBranding BrandingType { get; set; }
     public DateTime CreationDate { get; set; }
 

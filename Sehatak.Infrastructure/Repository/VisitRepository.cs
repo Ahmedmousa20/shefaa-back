@@ -13,14 +13,17 @@ public class VisitRepository(ApplicationDbContext context) : GenericRepository<V
     public Task<List<Visit>> GetByPatientAsync(int patientId) =>
         GetAll().AsNoTracking()
             .Where(v => v.FkPatientId == patientId)
-            .Include(v => v.Prescriptions)
+            .Include(v => v.Prescriptions).ThenInclude(p => p.Items).ThenInclude(i => i.Drug)
+            .Include(v => v.Requests)
             .Include(v => v.Appointment).ThenInclude(a => a!.FollowUps.Where(c => !Closed.Contains(c.Status))).ThenInclude(c => c.Branch)
             .OrderByDescending(v => v.VisitDate)
+            .AsSplitQuery()
             .ToListAsync();
 
     public Task<Visit?> GetDetailsAsync(int id) =>
         GetAll().AsNoTracking()
-            .Include(v => v.Prescriptions)
+            .Include(v => v.Prescriptions).ThenInclude(p => p.Items).ThenInclude(i => i.Drug)
+            .Include(v => v.Requests)
             .Include(v => v.Patient)
             .Include(v => v.Doctor)
             .Include(v => v.Appointment).ThenInclude(a => a!.Branch)
@@ -28,5 +31,8 @@ public class VisitRepository(ApplicationDbContext context) : GenericRepository<V
             .FirstOrDefaultAsync(v => v.Id == id);
 
     public Task<Visit?> GetByAppointmentAsync(int appointmentId) =>
-        GetAll().Include(v => v.Prescriptions).FirstOrDefaultAsync(v => v.FkAppointmentId == appointmentId);
+        GetAll()
+            .Include(v => v.Prescriptions).ThenInclude(p => p.Items).ThenInclude(i => i.Drug)
+            .Include(v => v.Requests)
+            .FirstOrDefaultAsync(v => v.FkAppointmentId == appointmentId);
 }

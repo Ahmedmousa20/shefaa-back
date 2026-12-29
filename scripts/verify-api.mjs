@@ -206,6 +206,8 @@ check('editing keeps the code and cleans the diseases', renamed.data?.name === '
   && renamed.data.chronicDiseases.sort().join() === 'سكر,ضغط', renamed.json);
 check('the chronic filter finds only that patient', (await call('POST', 'patients/GetWithPaging?hasChronicDisease=true', { token: A, body: {} })).data.list.map(x => x.id).join() === `${patientFile.id}`);
 check('the gender filter works', (await call('POST', 'patients/GetWithPaging?gender=1', { token: A, body: {} })).data.list.map(x => x.id).join() === `${patientFile.id}`);
+check('the birth date is kept, and one in the future is refused', (await call('PUT', 'patients', { token: A, body: { ...renamed.data, birthDate: '1990-05-01' } })).data?.birthDate === '1990-05-01'
+  && (await call('PUT', 'patients', { token: A, body: { ...renamed.data, birthDate: cairo(2) } })).key === 'PATIENT.INVALID_BIRTH_DATE');
 check("a patient can't take another one's mobile", (await call('PUT', 'patients', { token: A, body: { ...patientFile, mobile: '01155550001' } })).key === 'PATIENT.MOBILE_EXISTS');
 check("another doctor can't read or edit the patient", (await call('GET', `patients/${patientFile.id}`, { token: B })).status === 404
   && (await call('PUT', 'patients', { token: B, body: { ...patientFile, name: 'سرقة' } })).status === 404);
@@ -216,13 +218,11 @@ if (!examined) console.log('skip visit checks: nobody was examined today');
 else {
   check('refuses an empty visit', (await saveVisit(A, { fkAppointmentId: examined.id, notes: '  ' })).key === 'VISIT.EMPTY');
   check('refuses very long notes on a visit', (await saveVisit(A, { fkAppointmentId: examined.id, notes: 'x'.repeat(5001) })).key === 'VISIT.TEXT_TOO_LONG');
-  const saves = await Promise.all(['أ', 'ب'].map(notes => saveVisit(A, { fkAppointmentId: examined.id, notes, prescription: { content: 'دواء', brandingType: 0 } })));
+  const saves = await Promise.all(['أ', 'ب'].map(notes => saveVisit(A, { fkAppointmentId: examined.id, notes, prescription: { items: [{ drugName: `دواء ${run}` }], brandingType: 0 } })));
   check('two saves at once make one visit', saves.every(r => r.status === 200) && saves[0].data.id === saves[1].data.id, saves.map(r => r.json));
   const visitRow = (await call('GET', `visits/${saves[0].data.id}`, { token: A })).data;
-  check('a visit reads back with what a print needs', visitRow.prescription.content === 'دواء' && visitRow.patientName && visitRow.doctorName && visitRow.branchName
+  check('a visit reads back with what a print needs', visitRow.prescription.items[0].drugName === `دواء ${run}` && visitRow.patientName && visitRow.doctorName && visitRow.branchName
     && visitRow.visitDate.startsWith(examined.appointmentDate.slice(0, 10)), visitRow);
-  check('clearing the prescription removes it', !(await saveVisit(A, { fkAppointmentId: examined.id, notes: 'ملاحظة' })).data.prescription
-    && (await call('GET', 'prescriptions', { token: A })).data.length === 0);
   check("another doctor can't reach the visit", (await call('GET', `visits/${visitRow.id}`, { token: B })).status === 404
     && (await saveVisit(B, { fkAppointmentId: examined.id, notes: 'x' })).status === 404
     && (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: B })).data.length === 0);
@@ -230,7 +230,7 @@ else {
 
   // The consultation that the doctor sets while writing the visit
   const later = nextDay(14, d => d !== 5);
-  const withFollowUp = (followUp, notes = 'ملاحظة') => saveVisit(A, { fkAppointmentId: examined.id, notes, followUp: followUp && { fkBranchId: branch.id, appointmentDate: later, ...followUp } });
+  const withFollowUp = (followUp, notes = 'ملاحظة') => saveVisit(A, { fkAppointmentId: examined.id, notes, prescription: visitRow.prescription, followUp: followUp && { fkBranchId: branch.id, appointmentDate: later, ...followUp } });
   const booked = await withFollowUp({ timeSlot: '18:00:00' });
   const followUp = booked.data?.followUp;
   const row = (await call('GET', `appointments/${followUp?.id}`, { token: A })).data;
@@ -404,6 +404,72 @@ check('a new receipt clears the rejection', (await call('GET', 'subscriptions/cu
 await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
 check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
 
+// ── Drug list ──
+const importDrugs = (csv, token = ADMIN) => {
+  const form = new FormData();
+  form.append('file', new Blob([csv], { type: 'text/csv' }), 'drugs.csv');
+  return call('POST', 'admin/drugs/import', { token, form });
+};
+const drugNames = [`Zz${run} 500 mg tabs`, `Zz${run} syrup`];
+const drugCsv = arabic => `trade_name_en,trade_name_ar,generic_name,form,strength,manufacturer\n${drugNames[0]},${arabic},paracetamol,,,Test\n${drugNames[1]},,,,,Test\n,,only generic,,,\n${drugNames[1]},,,,,Test\n`;
+const imported = (await importDrugs(drugCsv('بانادول'))).data;
+check('an import adds the good rows and names the bad ones', imported?.added === 2 && imported.rejected === 2
+  && imported.errors.map(e => `${e.row}:${e.reason}`).join() === '4:DRUG.ROW_NO_NAME,5:DRUG.ROW_REPEATED', imported);
+const importedAgain = (await importDrugs(drugCsv('أوجمنتين'))).data;
+check('importing again updates and adds nothing twice', importedAgain.added === 0 && importedAgain.updated === 1, importedAgain);
+check('refuses a file without drug names', (await importDrugs('a,b\n1,2\n')).key === 'DRUG.FILE_NO_NAMES');
+check('a doctor can’t import or list for the admin', (await importDrugs(drugCsv(''), A)).status === 403
+  && (await call('POST', 'admin/drugs/GetWithPaging', { token: A, body: {} })).status === 403);
+const search = async (q, token = A) => (await call('GET', `drugs/search?q=${encodeURIComponent(q)}`, { token })).data;
+const foundDrugs = (await search(`zz${run}`)).filter(d => !d.fkDoctorId);
+check('the search finds the shared drugs, with their form', foundDrugs.map(d => d.form).sort().join() === '1,3', foundDrugs);
+check('one letter searches nothing, and 20 is the most', (await search('z')).length === 0 && (await search('ta')).length <= 20);
+check('the search ignores the way the alef is written', (await search('اوجمنتين')).some(d => d.tradeNameEn === drugNames[0]));
+const tablet = foundDrugs.find(d => d.form === 1);
+await call('PUT', `admin/drugs/${tablet.id}/active`, { token: ADMIN, body: { isActive: false } });
+check('a stopped drug is not suggested', !(await search(`zz${run}`)).some(d => d.id === tablet.id));
+await call('PUT', `admin/drugs/${tablet.id}/active`, { token: ADMIN, body: { isActive: true } });
+
+// ── Prescription ──
+const waitingNow = (await call('GET', 'appointments/queue/today', { token: A })).data.waiting[0];
+if (!waitingNow) console.log('skip prescription checks: nobody is waiting today');
+else {
+  const id = waitingNow.id;
+  await step('start-exam', id);
+  const line = { fkDrugId: tablet.id, drugName: drugNames[0], dose: 'قرص', frequency: '3 مرات يوميًا', instructions: 'قرص 3 مرات يوميًا' };
+  const typedName = `دواء مكتوب ${run}`;
+  const prescribe = (items, extra = {}, token = A) => saveVisit(token, { fkAppointmentId: id, prescription: { items, brandingType: 1 }, ...extra });
+  check('a prescription needs a drug, and a drug needs a name', (await prescribe([])).key === 'PRESCRIPTION.EMPTY'
+    && (await prescribe([{ drugName: ' ' }])).key === 'PRESCRIPTION.DRUG_REQUIRED');
+  const first = await prescribe([line, { drugName: typedName }], { requests: [{ requestType: 0, name: ' CBC ' }, { requestType: 1, name: 'أشعة صدر' }, { requestType: 0, name: '' }] });
+  const visitId = first.data?.id;
+  check('saves the drugs in order, and the requests', first.data?.prescription.items.map(i => i.drugName).join() === `${drugNames[0]},${typedName}`
+    && first.data.requests.map(r => r.name).join() === 'CBC,أشعة صدر', first.json);
+  const own = (await search(typedName))[0];
+  check('a typed drug joins the doctor’s own drugs, once', own?.tradeNameAr === typedName && own.fkDoctorId && first.data.prescription.items[1].fkDrugId === own.id, own);
+  await prescribe([line, { drugName: `  ${typedName}` }]);
+  check('typing it again uses the same one', (await search(typedName)).filter(d => d.tradeNameAr === typedName).length === 1);
+  check('another doctor doesn’t see it, and can’t prescribe it by its number', !(await search(typedName, B)).some(d => d.id === own.id));
+  check('nor does the admin’s list have it', (await call('POST', `admin/drugs/GetWithPaging?name=${encodeURIComponent(typedName)}`, { token: ADMIN, body: {} })).data.list.length === 0);
+  check('another doctor can’t write here', (await prescribe([line], {}, B)).status === 404);
+  const reading = async () => (await call('GET', `visits/${visitId}`, { token: A })).data;
+  await importDrugs(`trade_name_en,trade_name_ar,generic_name,manufacturer\n${drugNames[0].toUpperCase()},تاني,x,Test\n`);
+  check('a change in the list leaves the written prescription', (await search(`zz${run}`)).some(d => d.tradeNameEn === drugNames[0].toUpperCase())
+    && (await reading()).prescription.items[0].drugName === drugNames[0]);
+  check('before the end it can be removed', !(await saveVisit(A, { fkAppointmentId: id, notes: 'x' })).data.prescription && !(await reading()).prescription);
+  const rewritten = (await prescribe([line], { notes: 'x' })).data.prescription;
+  const changes = async token => (await call('GET', `prescriptions/${rewritten.id}/changes`, { token })).data;
+  await prescribe([{ ...line, dose: 'قرصين' }]);
+  check('edits during the visit are not logged', (await changes(A)).length === 0);
+  await step('complete', id);
+  check('after the end it can’t be removed', (await saveVisit(A, { fkAppointmentId: id, notes: 'x' })).key === 'PRESCRIPTION.CANNOT_REMOVE');
+  await prescribe([line, { drugName: 'x' }]);
+  await prescribe((await reading()).prescription.items);
+  const logged = await changes(A);
+  check('an edit after the end keeps the version before it, and an equal save logs nothing', logged.length === 1 && logged[0].items.length === 1 && logged[0].items[0].dose === 'قرصين', logged);
+  check('another doctor can’t read the log', (await changes(B)).length === 0);
+}
+
 // ── Demo requests of the company pages ──
 const demo = { clinicType: 0, name: 'د. منى', mobile: '٠١٠٥٥٥٥' + String(Date.now()).slice(-4), contactTime: 2 };
 const sendDemo = fields => call('POST', 'public/demo-requests', { body: { ...demo, ...fields } });
@@ -429,7 +495,7 @@ check('assistant signs in', S && signIn.data.role === 1, signIn.json);
 for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches', 'doctor-settings/payment-methods'])
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
-for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'subscriptions/current',
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'drugs/search?q=pan', 'prescriptions/1/changes', 'admin/drugs/status', 'subscriptions/current',
   'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'whatsapp-messages/counts', 'whatsapp-account', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);

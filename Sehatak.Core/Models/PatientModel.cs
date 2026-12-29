@@ -9,6 +9,7 @@ public class PatientModel
     public string Name { get; set; } = string.Empty;
     public string Mobile { get; set; } = string.Empty;
     public Gender? Gender { get; set; }
+    public DateOnly? BirthDate { get; set; }
     public string? PatientCode { get; set; }
     /// <summary>Null leaves the patient's choice as it is.</summary>
     public bool? WhatsappOptIn { get; set; }

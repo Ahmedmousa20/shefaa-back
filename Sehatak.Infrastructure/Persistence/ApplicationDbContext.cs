@@ -55,6 +55,11 @@ public class ApplicationDbContext(
     public DbSet<Visit> Visits => Set<Visit>();
     public DbSet<VisitAttachment> VisitAttachments => Set<VisitAttachment>();
     public DbSet<Prescription> Prescriptions => Set<Prescription>();
+    public DbSet<PrescriptionItem> PrescriptionItems => Set<PrescriptionItem>();
+    public DbSet<PrescriptionChange> PrescriptionChanges => Set<PrescriptionChange>();
+    public DbSet<VisitRequest> VisitRequests => Set<VisitRequest>();
+    public DbSet<Drug> Drugs => Set<Drug>();
+    public DbSet<DrugImport> DrugImports => Set<DrugImport>();
 
     #endregion
 
@@ -101,6 +106,9 @@ public class ApplicationDbContext(
     {
         base.OnModelCreating(modelBuilder);
 
+        // Lets a search find any part of a drug name through an index
+        modelBuilder.HasPostgresExtension("pg_trgm");
+
         // Apply all IEntityTypeConfiguration implementations
         modelBuilder.ApplyConfiguration(new DoctorConfiguration());
         modelBuilder.ApplyConfiguration(new BranchConfiguration());
@@ -117,6 +125,8 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new DoctorSettingConfiguration());
         modelBuilder.ApplyConfiguration(new RefreshTokenConfiguration());
         modelBuilder.ApplyConfiguration(new SubscriptionPlanConfiguration());
+        modelBuilder.ApplyConfiguration(new DrugConfiguration());
+        modelBuilder.ApplyConfiguration(new PrescriptionItemConfiguration());
 
         // Lookup schema
         modelBuilder.Entity<Specialty>().ToTable("specialties", "lookup");
@@ -202,6 +212,11 @@ public class ApplicationDbContext(
         modelBuilder.Entity<WorkingDay>().HasQueryFilter(e => CurrentDoctorId == null || e.Branch!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PatientChronicDisease>().HasQueryFilter(e => CurrentDoctorId == null || e.Patient!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<VisitAttachment>().HasQueryFilter(e => CurrentDoctorId == null || e.Visit!.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<VisitRequest>().HasQueryFilter(e => CurrentDoctorId == null || e.Visit!.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<PrescriptionItem>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<PrescriptionChange>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
+        // A doctor sees the shared drugs too, but only the admin changes them
+        modelBuilder.Entity<Drug>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == null || e.FkDoctorId == CurrentDoctorId);
     }
 
     private static string ToSnakeCase(string input)

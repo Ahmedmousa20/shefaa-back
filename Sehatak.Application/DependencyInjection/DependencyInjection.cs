@@ -10,6 +10,7 @@ using Sehatak.Application.Modules.Branch;
 using Sehatak.Application.Modules.Dashboard;
 using Sehatak.Application.Modules.Demo;
 using Sehatak.Application.Modules.Doctor;
+using Sehatak.Application.Modules.Drug;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Lookup;
 using Sehatak.Application.Modules.PageConfig;
@@ -46,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<IPatientRepository, PatientRepository>();
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IVisitRepository, VisitRepository>();
+        services.AddScoped<IDrugRepository, DrugRepository>();
         services.AddScoped<IWhatsAppMessageRepository, WhatsAppMessageRepository>();
         services.AddScoped<IWhatsAppAccountRepository, WhatsAppAccountRepository>();
         services.AddScoped<IAutomationRuleRepository, AutomationRuleRepository>();
@@ -65,6 +67,7 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentService, AppointmentService>();
         services.AddScoped<IVisitService, VisitService>();
         services.AddScoped<IPrescriptionService, PrescriptionService>();
+        AddDrugs(services, configuration);
         services.AddScoped<IAssistantService, AssistantService>();
         services.AddScoped<ISubscriptionService, SubscriptionService>();
         services.AddScoped<IWhatsAppService, WhatsAppService>();
@@ -93,6 +96,18 @@ public static class DependencyInjection
         services.AddScoped<IUnit, Unit>();
 
         return services;
+    }
+
+    private static void AddDrugs(IServiceCollection services, IConfiguration configuration)
+    {
+        var options = configuration.GetSection("Drugs").Get<DrugSourceOptions>() ?? new DrugSourceOptions();
+        services.AddSingleton(options);
+        services.AddScoped<IDrugService, DrugService>();
+        services.AddScoped<IDrugImportService, DrugImportService>();
+        services.AddHttpClient(DrugImportService.HttpClientName, client => client.Timeout = TimeSpan.FromMinutes(2));
+
+        if (options.HasSource)
+            services.AddHostedService<DrugSyncBackgroundService>();
     }
 
     private static void AddWhatsApp(IServiceCollection services, IConfiguration configuration)
