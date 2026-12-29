@@ -1395,6 +1395,9 @@ namespace Sehatak.Infrastructure.Migrations.Tables
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Mobile")
+                        .HasDatabaseName("ix_patients_mobile");
+
                     b.HasIndex("FkDoctorId", "Mobile")
                         .HasDatabaseName("ix_patients_fk_doctor_id_mobile");
 
@@ -1817,6 +1820,79 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasDatabaseName("ix_refresh_tokens_token_hash");
 
                     b.ToTable("refresh_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.SharedRecordLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creation_date");
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int>("FkPatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_patient_id");
+
+                    b.Property<int>("OtherPatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("other_patient_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_shared_record_links_fk_doctor_id");
+
+                    b.HasIndex("FkPatientId", "OtherPatientId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_shared_record_links_fk_patient_id_other_patient_id");
+
+                    b.ToTable("shared_record_links");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.SharedRecordView", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("FkDoctorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fk_doctor_id");
+
+                    b.Property<int>("OtherPatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("other_patient_id");
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("patient_id");
+
+                    b.Property<DateTime>("ViewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("viewed_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FkDoctorId")
+                        .HasDatabaseName("ix_shared_record_views_fk_doctor_id");
+
+                    b.HasIndex("OtherPatientId")
+                        .HasDatabaseName("ix_shared_record_views_other_patient_id");
+
+                    b.ToTable("shared_record_views");
                 });
 
             modelBuilder.Entity("Sehatak.Core.Entities.Subscription", b =>
@@ -2672,6 +2748,39 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasConstraintName("fk_refresh_tokens_doctors_fk_doctor_id");
 
                     b.Navigation("Assistant");
+
+                    b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.SharedRecordLink", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_shared_record_links_doctors_fk_doctor_id");
+
+                    b.HasOne("Sehatak.Core.Entities.Patient", "Patient")
+                        .WithMany()
+                        .HasForeignKey("FkPatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_shared_record_links_patients_fk_patient_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("Sehatak.Core.Entities.SharedRecordView", b =>
+                {
+                    b.HasOne("Sehatak.Core.Entities.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("FkDoctorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shared_record_views_doctors_fk_doctor_id");
 
                     b.Navigation("Doctor");
                 });

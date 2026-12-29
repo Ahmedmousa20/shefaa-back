@@ -58,6 +58,8 @@ public class ApplicationDbContext(
     public DbSet<PrescriptionChange> PrescriptionChanges => Set<PrescriptionChange>();
     public DbSet<VisitRequest> VisitRequests => Set<VisitRequest>();
     public DbSet<MedicalDocument> MedicalDocuments => Set<MedicalDocument>();
+    public DbSet<SharedRecordLink> SharedRecordLinks => Set<SharedRecordLink>();
+    public DbSet<SharedRecordView> SharedRecordViews => Set<SharedRecordView>();
     public DbSet<Drug> Drugs => Set<Drug>();
     public DbSet<DrugImport> DrugImports => Set<DrugImport>();
 
@@ -137,6 +139,8 @@ public class ApplicationDbContext(
         modelBuilder.ApplyConfiguration(new PatientChargeConfiguration());
         modelBuilder.ApplyConfiguration(new ChargePaymentConfiguration());
         modelBuilder.ApplyConfiguration(new MedicalDocumentConfiguration());
+        modelBuilder.ApplyConfiguration(new SharedRecordLinkConfiguration());
+        modelBuilder.ApplyConfiguration(new SharedRecordViewConfiguration());
 
         // Lookup schema
         modelBuilder.Entity<Specialty>().ToTable("specialties", "lookup");
@@ -227,6 +231,8 @@ public class ApplicationDbContext(
         modelBuilder.Entity<PrescriptionItem>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<PrescriptionChange>().HasQueryFilter(e => CurrentDoctorId == null || e.Prescription!.FkDoctorId == CurrentDoctorId);
         modelBuilder.Entity<MedicalDocument>().HasQueryFilter(e => e.DeletedAt == null && (CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId));
+        modelBuilder.Entity<SharedRecordLink>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
+        modelBuilder.Entity<SharedRecordView>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == CurrentDoctorId);
         // A doctor sees the shared drugs too, but only the admin changes them
         modelBuilder.Entity<Drug>().HasQueryFilter(e => CurrentDoctorId == null || e.FkDoctorId == null || e.FkDoctorId == CurrentDoctorId);
     }

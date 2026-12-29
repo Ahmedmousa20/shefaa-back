@@ -21,6 +21,7 @@ using Sehatak.Application.Modules.Portfolio;
 using Sehatak.Application.Modules.Prescription;
 using Sehatak.Application.Modules.Referral;
 using Sehatak.Application.Modules.Setting;
+using Sehatak.Application.Modules.SharedRecord;
 using Sehatak.Application.Modules.Slug;
 using Sehatak.Application.Modules.Subscription;
 using Sehatak.Application.Modules.Unit;
@@ -50,6 +51,7 @@ public static class DependencyInjection
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IVisitRepository, VisitRepository>();
+        services.AddScoped<ISharedRecordRepository, SharedRecordRepository>();
         services.AddScoped<IDrugRepository, DrugRepository>();
         services.AddScoped<IWhatsAppMessageRepository, WhatsAppMessageRepository>();
         services.AddScoped<IWhatsAppAccountRepository, WhatsAppAccountRepository>();
@@ -87,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<ISlugService, SlugService>();
         services.AddScoped<IDoctorSettingService, DoctorSettingService>();
         services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddScoped<ISharedRecordService, SharedRecordService>();
         services.AddScoped<IMedicalDocumentService, MedicalDocumentService>();
         services.AddScoped<IClinicFileService, ClinicFileService>();
         services.AddScoped<IPaymentAttachmentService, PaymentAttachmentService>();

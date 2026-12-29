@@ -533,6 +533,40 @@ else {
   await withPhotos([], [line]);
   check('a photo removed after the end stays in the log', (await changes(A))[0].photos.join() === late && (await openPhoto(late, A)) === 200);
   check('another doctor can’t read the log', (await changes(B)).length === 0);
+
+  // The record that a patient has with other doctors. One of B's patients gets the same mobile.
+  await withPhotos([late], [line]);
+  const paperOfA = await addPaper({ fkPatientId: waitingNow.fkPatientId, fkAppointmentId: id });
+  const sameMobile = (await call('GET', `patients/${waitingNow.fkPatientId}`, { token: A })).data.mobile;
+  // B is at the limit of the trial, so two of their patients are used
+  const [{ id: mine }, { id: stranger }] = (await call('GET', 'patients', { token: B })).data;
+  await call('PUT', 'patients', { token: B, body: { ...(await call('GET', `patients/${mine}`, { token: B })).data, mobile: sameMobile } });
+  const shared = (method = 'GET', path = '', body, token = B, patient = mine) => call(method, `patients/${patient}/shared-record${path}`, { token, body });
+  const people = (await shared('GET', '/people')).data;
+  if (!people.length) console.log('skip shared record checks: SharedRecords:Enabled is off');
+  else {
+    const fileStatus = async (kind, name, token = B, patient = mine) => (await shared('GET', `/${kind}?name=${name}`, undefined, token, patient)).status;
+    const other = people.find(p => p.patientId === waitingNow.fkPatientId);
+    check('the same mobile is suggested, with nothing medical', other && !other.isConfirmed
+      && Object.keys(other).every(k => ['patientId', 'name', 'gender', 'birthDate', 'isConfirmed'].includes(k)), people);
+    const closed = (await shared()).data;
+    check('nothing shows before the doctor confirms', closed.visits.length === 0 && closed.documents.length === 0 && closed.ownSpecialty.id === 1
+      && (await fileStatus('photos', late)) === 404 && (await fileStatus('documents', paperOfA.data.files[0])) === 404, closed);
+    check('a patient with another mobile can’t be confirmed', (await shared('PUT', '/people', [other.patientId], B, stranger)).key === 'PATIENT.NOT_SAME_MOBILE');
+    await shared('PUT', '/people', [other.patientId]);
+    const opened = (await shared()).data;
+    check('then the ended visit and its papers show', opened.visits.some(v => v.fkAppointmentId === id && v.prescription.items[0].drugName && v.specialty.nameAr)
+      && opened.documents.some(d => d.id === paperOfA.data.id), opened);
+    check('without the name of the doctor, the clinic or the assistant', !/doctor|branch|assistant|clinic|creation/i.test(JSON.stringify(opened)) && !JSON.stringify(opened).includes(a.body.displayName));
+    check('its files open here only', (await fileStatus('photos', late)) === 200 && (await fileStatus('documents', paperOfA.data.files[0])) === 200
+      && (await fileStatus('photos', late, B, stranger)) === 404 && (await openPhoto(late, B)) === 404 && (await openPaper(paperOfA.data.files[0], B)) === 404);
+    check('it can only be read', (await saveVisit(B, { fkAppointmentId: id, notes: 'x' })).status === 404 && (await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: B })).status === 404);
+    check('a doctor can’t open it through a patient of another doctor', (await shared('GET', '', undefined, A)).status === 404 && (await shared('GET', '/people', undefined, A)).status === 404);
+    await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: A });
+    check('a deleted document stops showing', !(await shared()).data.documents.some(d => d.id === paperOfA.data.id) && (await fileStatus('documents', paperOfA.data.files[0])) === 404);
+    await shared('PUT', '/people', []);
+    check('the doctor can take the confirmation back', (await shared()).data.visits.length === 0);
+  }
 }
 
 // ── Demo requests of the company pages ──
@@ -568,6 +602,8 @@ const assistantPaper = await addPaper({ files: [(await documentFile(S)).data] },
 check('assistant adds a document in their name, sees it, and can’t delete it', (await papersOf(S))[0]?.assistantName === assistantBody.name
   && (await openPaper((await papersOf(S))[0].files[0], S)) === 200 && (await call('DELETE', `medical-documents/${assistantPaper.data.id}`, { token: S })).status === 403
   && (await call('PUT', `medical-documents/${assistantPaper.data.id}`, { token: S, body: paper })).status === 403);
+check('assistant is refused the shared record', (await call('GET', `patients/${paper.fkPatientId}/shared-record`, { token: S })).status === 403
+  && (await call('GET', `patients/${paper.fkPatientId}/shared-record/people`, { token: S })).status === 403);
 check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);
 
 // ── Sessions ──

@@ -13,6 +13,9 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
         // Not unique: a mother can book for her child with her own number
         builder.HasIndex(p => new { p.FkDoctorId, p.Mobile });
 
+        // Finds the same patient with other doctors
+        builder.HasIndex(p => p.Mobile);
+
         builder.Property(p => p.Name).HasMaxLength(200).IsRequired();
         builder.Property(p => p.Mobile).HasMaxLength(20).IsRequired();
         builder.Property(p => p.PatientCode).HasMaxLength(20);
