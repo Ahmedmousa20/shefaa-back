@@ -33,4 +33,7 @@ public interface ISharedRecordRepository
     Task<int?> FindDocumentOwnerAsync(List<int> patientIds, string fileName);
 
     Task<SpecialtyNameModel> GetSpecialtyAsync(int doctorId);
+
+    /// <summary>In the order of the ids.</summary>
+    Task<List<string>> GetDoctorNamesAsync(List<int> doctorIds);
 }

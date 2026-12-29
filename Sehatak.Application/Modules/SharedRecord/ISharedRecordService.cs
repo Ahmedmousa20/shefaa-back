@@ -15,7 +15,7 @@ public interface ISharedRecordService
     Task ConfirmPeopleAsync(int patientId, List<int> otherPatientIds);
 
     /// <summary>The visits and documents of the confirmed people. Each call is logged.</summary>
-    Task<SharedRecordModel> OpenAsync(int doctorId, int patientId);
+    Task<SharedRecordModel> OpenAsync(int doctorId, int patientId, bool withDoctorNames);
 
     Task<StoredFile?> OpenPhotoAsync(int patientId, string fileName);
 

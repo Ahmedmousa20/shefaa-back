@@ -567,7 +567,11 @@ else {
     const opened = (await shared()).data;
     check('then the ended visit and its papers show', opened.visits.some(v => v.fkAppointmentId === id && v.prescription.items[0].drugName && v.specialty.nameAr)
       && opened.documents.some(d => d.id === paperOfA.data.id), opened);
-    check('without the name of the doctor, the clinic or the assistant', !/doctor|branch|assistant|clinic|creation/i.test(JSON.stringify(opened)) && !JSON.stringify(opened).includes(a.body.displayName));
+    check('without the name of the doctor, the clinic or the assistant', !/doctor|branch|assistant|clinic|creation/i.test(JSON.stringify(opened).replaceAll('"doctorNumber"', '')) && !JSON.stringify(opened).includes(a.body.displayName));
+    check('and a number that tells the other doctors apart', [...opened.visits, ...opened.documents].every(x => x.doctorNumber === 1));
+    const toPrint = (await shared('GET', '/print')).data;
+    check('the printed file has the names', toPrint.doctorNames.length === 1 && toPrint.doctorNames[0] === a.body.displayName && toPrint.visits.length === opened.visits.length, toPrint);
+    check('but not of a patient of another doctor', (await shared('GET', '/print', undefined, A)).status === 404);
     check('its files open here only', (await fileStatus('photos', late)) === 200 && (await fileStatus('documents', paperOfA.data.files[0])) === 200
       && (await fileStatus('photos', late, B, stranger)) === 404 && (await openPhoto(late, B)) === 404 && (await openPaper(paperOfA.data.files[0], B)) === 404);
     check('it can only be read', (await saveVisit(B, { fkAppointmentId: id, notes: 'x' })).status === 404 && (await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: B })).status === 404);

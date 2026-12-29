@@ -8,7 +8,7 @@ using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Controllers.Modules.SharedRecord;
 
-/// <summary>What a patient has with other doctors. For doctors only, and never with the other doctor's name.</summary>
+/// <summary>What a patient has with other doctors. For doctors only.</summary>
 [ApiController]
 [Route("api/patients/{patientId:int}/shared-record")]
 [Authorize(Roles = nameof(UserRole.Doctor))]
@@ -24,9 +24,15 @@ public class SharedRecordController : ControllerBase
     private int DoctorId => HttpContext.Items["DoctorId"] as int?
         ?? throw new UnauthorizedAccessException("Doctor ID not found in token.");
 
+    /// <summary>Without the names of the other doctors.</summary>
     [HttpGet]
     public async Task<IActionResult> Open(int patientId) =>
-        Ok(ApiResponse<SharedRecordModel>.Success(await _service.OpenAsync(DoctorId, patientId)));
+        Ok(ApiResponse<SharedRecordModel>.Success(await _service.OpenAsync(DoctorId, patientId, withDoctorNames: false)));
+
+    /// <summary>For the printed file, which goes to the patient and has an index of the doctors.</summary>
+    [HttpGet("print")]
+    public async Task<IActionResult> OpenToPrint(int patientId) =>
+        Ok(ApiResponse<SharedRecordModel>.Success(await _service.OpenAsync(DoctorId, patientId, withDoctorNames: true)));
 
     [HttpGet("people")]
     public async Task<IActionResult> GetPeople(int patientId) =>

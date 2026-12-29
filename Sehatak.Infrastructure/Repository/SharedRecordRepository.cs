@@ -55,6 +55,7 @@ public class SharedRecordRepository(ApplicationDbContext context) : ISharedRecor
             .OrderByDescending(v => v.VisitDate)
             .Select(v => new SharedVisitModel
             {
+                FkDoctorId = v.FkDoctorId,
                 FkAppointmentId = v.FkAppointmentId!.Value,
                 Specialty = new SpecialtyNameModel { Id = v.Doctor!.FkSpecialtyId, Name = v.Doctor.Specialty!.Name, NameAr = v.Doctor.Specialty.NameAr },
                 VisitDate = v.VisitDate,
@@ -83,6 +84,7 @@ public class SharedRecordRepository(ApplicationDbContext context) : ISharedRecor
             .Select(d => new SharedDocumentModel
             {
                 Id = d.Id,
+                FkDoctorId = d.FkDoctorId,
                 FkAppointmentId = d.FkAppointmentId,
                 Specialty = new SpecialtyNameModel { Id = d.Doctor!.FkSpecialtyId, Name = d.Doctor.Specialty!.Name, NameAr = d.Doctor.Specialty.NameAr },
                 DocumentType = (MedicalDocumentType)d.DocumentType,
@@ -110,6 +112,14 @@ public class SharedRecordRepository(ApplicationDbContext context) : ISharedRecor
             .Where(d => d.Id == doctorId)
             .Select(d => new SpecialtyNameModel { Id = d.FkSpecialtyId, Name = d.Specialty!.Name, NameAr = d.Specialty.NameAr })
             .FirstAsync();
+
+    public async Task<List<string>> GetDoctorNamesAsync(List<int> doctorIds)
+    {
+        var names = await context.Doctors.IgnoreQueryFilters()
+            .Where(d => doctorIds.Contains(d.Id))
+            .ToDictionaryAsync(d => d.Id, d => d.DisplayName);
+        return doctorIds.Select(id => names[id]).ToList();
+    }
 
     // IgnoreQueryFilters turns off every filter of the whole query it is in, so each condition is written here.
 

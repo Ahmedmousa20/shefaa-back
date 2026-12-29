@@ -33,18 +33,25 @@ public class SharedRecordService(
         await repository.SaveConfirmedAsync(await GetPatientAsync(patientId), otherPatientIds.Distinct().ToList());
     }
 
-    public async Task<SharedRecordModel> OpenAsync(int doctorId, int patientId)
+    public async Task<SharedRecordModel> OpenAsync(int doctorId, int patientId, bool withDoctorNames)
     {
         var patient = await GetPatientAsync(patientId);
         var people = await GetConfirmedIdsAsync(patient);
         // Logged first, so that nothing is shown without it
         await repository.LogViewsAsync(patient, people);
 
+        var visits = await repository.GetVisitsAsync(people);
+        var documents = await repository.GetDocumentsAsync(people);
+        List<SharedEntryModel> entries = [.. visits, .. documents];
+        var doctorIds = entries.Select(e => e.FkDoctorId).Distinct().ToList();
+        entries.ForEach(e => e.DoctorNumber = doctorIds.IndexOf(e.FkDoctorId) + 1);
+
         return new SharedRecordModel
         {
             OwnSpecialty = await repository.GetSpecialtyAsync(doctorId),
-            Visits = await repository.GetVisitsAsync(people),
-            Documents = await repository.GetDocumentsAsync(people)
+            DoctorNames = withDoctorNames ? await repository.GetDoctorNamesAsync(doctorIds) : null,
+            Visits = visits,
+            Documents = documents
         };
     }
 

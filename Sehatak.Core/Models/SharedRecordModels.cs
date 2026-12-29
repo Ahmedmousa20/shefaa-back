@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Sehatak.Core.Enums;
 
 namespace Sehatak.Core.Models;
@@ -20,19 +21,31 @@ public class SpecialtyNameModel
     public string NameAr { get; set; } = string.Empty;
 }
 
+/// <summary>Something from another doctor.</summary>
+public abstract class SharedEntryModel
+{
+    /// <summary>Never leaves the API.</summary>
+    [JsonIgnore]
+    public int FkDoctorId { get; set; }
+    /// <summary>Tells the other doctors of one record apart without saying who they are: 1, 2 and so on.</summary>
+    public int DoctorNumber { get; set; }
+}
+
 /// <summary>
-/// What a patient has with other doctors. These models hold no name, branch or number of the other doctor,
-/// so nothing that says who they are leaves the API.
+/// What a patient has with other doctors. Nothing in it says who they are,
+/// except DoctorNames, which only the printed file asks for.
 /// </summary>
 public class SharedRecordModel
 {
     /// <summary>The specialty of the doctor who is looking.</summary>
     public SpecialtyNameModel OwnSpecialty { get; set; } = new();
+    /// <summary>In the order of DoctorNumber. Only for the printed file.</summary>
+    public List<string>? DoctorNames { get; set; }
     public List<SharedVisitModel> Visits { get; set; } = [];
     public List<SharedDocumentModel> Documents { get; set; } = [];
 }
 
-public class SharedVisitModel
+public class SharedVisitModel : SharedEntryModel
 {
     public int FkAppointmentId { get; set; }
     public SpecialtyNameModel Specialty { get; set; } = new();
@@ -57,7 +70,7 @@ public class SharedPrescriptionItemModel
     public string? Notes { get; set; }
 }
 
-public class SharedDocumentModel
+public class SharedDocumentModel : SharedEntryModel
 {
     public int Id { get; set; }
     public int? FkAppointmentId { get; set; }
