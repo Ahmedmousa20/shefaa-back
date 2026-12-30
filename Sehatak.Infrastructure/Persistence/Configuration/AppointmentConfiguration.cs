@@ -13,10 +13,10 @@ public class AppointmentConfiguration : IEntityTypeConfiguration<Appointment>
         builder.HasIndex(a => new { a.FkDoctorId, a.AppointmentDate });
         builder.HasIndex(a => new { a.FkBranchId, a.AppointmentDate });
 
-        // Last line of defence against double booking: 5 = cancelled, 6 = no-show
+        // Last line of defence against double booking (rows without a time never clash): 5 = cancelled, 6 = no-show
         builder.HasIndex(a => new { a.FkBranchId, a.AppointmentDate, a.TimeSlot })
             .IsUnique()
-            .HasFilter("reserves_slot AND status NOT IN (5, 6)")
+            .HasFilter("status NOT IN (5, 6)")
             .HasDatabaseName("ux_appointments_reserved_slot");
         builder.Property(a => a.FeeAmount).HasPrecision(10, 2);
         builder.Property(a => a.ConcurrencyVersion).IsRowVersion();

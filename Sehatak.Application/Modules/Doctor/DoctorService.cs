@@ -83,6 +83,9 @@ public partial class DoctorService : GenericService<Core.Entities.Doctor, Doctor
 
         var doctor = await _repository.GetForUpdateAsync(dto.Id)
             ?? throw new NotFoundException($"Doctor {dto.Id} not found.");
+        // Leaving a sensitive specialty would show the records of its patients to other doctors
+        if (doctor.FkSpecialtyId != dto.FkSpecialtyId && doctor.Specialty!.IsSensitive)
+            throw new BusinessValidationException("Contact Shefaa to change this specialty.", "SETTINGS.SENSITIVE_SPECIALTY");
         doctor.DisplayName = dto.DisplayName;
         doctor.FkSpecialtyId = dto.FkSpecialtyId;
         doctor.AcademicTitle = dto.AcademicTitle;

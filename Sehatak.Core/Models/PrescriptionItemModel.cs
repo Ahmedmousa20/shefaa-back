@@ -25,4 +25,5 @@ public class PrescriptionChangeModel
 {
     public DateTime ChangedAt { get; set; }
     public List<PrescriptionItemModel> Items { get; set; } = [];
+    public List<string> Photos { get; set; } = [];
 }

@@ -32,7 +32,6 @@ public class Visit : TransactionEntityBase
     [ForeignKey("FkDoctorId")]
     public Doctor? Doctor { get; set; }
 
-    public ICollection<VisitAttachment> Attachments { get; set; } = new List<VisitAttachment>();
     public ICollection<Prescription> Prescriptions { get; set; } = new List<Prescription>();
     public ICollection<VisitRequest> Requests { get; set; } = new List<VisitRequest>();
 }

@@ -33,7 +33,9 @@ public class DashboardTodayModel
     public int Remaining { get; set; }
     /// <summary>Patients who arrived and wait for their turn.</summary>
     public int Waiting { get; set; }
+    /// <summary>Money received today, for any work. The same number as the accounts page.</summary>
     public decimal Collected { get; set; }
+    /// <summary>What is left to pay for today's appointments and today's other charges.</summary>
     public decimal Uncollected { get; set; }
 }
 
@@ -66,7 +68,7 @@ public class DashboardRevenueModel
 {
     public decimal ThisMonth { get; set; }
     public decimal LastMonth { get; set; }
-    /// <summary>Collected fees in each of the last 6 months, by appointment date.</summary>
+    /// <summary>Money received in each of the last 6 months.</summary>
     public List<DashboardPointModel> Monthly { get; set; } = [];
 }
 

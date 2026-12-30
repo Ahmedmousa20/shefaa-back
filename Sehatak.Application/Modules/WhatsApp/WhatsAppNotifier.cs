@@ -102,8 +102,13 @@ public class WhatsAppNotifier(
         }
     }
 
-    private static DateTime StartUtc(Core.Entities.Appointment appointment) =>
-        ClinicClock.StartUtc(appointment.AppointmentDate).Add(appointment.TimeSlot.ToTimeSpan());
+    // Without a time, the messages count from the hour the branch opens
+    private static DateTime StartUtc(Core.Entities.Appointment appointment)
+    {
+        var date = appointment.AppointmentDate;
+        var opening = appointment.Branch!.WorkingDays.FirstOrDefault(d => d.DayOfWeek == ClinicClock.DayOfWeek(date))?.FromTime;
+        return ClinicClock.StartUtc(date).Add((appointment.TimeSlot ?? opening ?? TimeOnly.MinValue).ToTimeSpan());
+    }
 
     private static List<AutomationRule> GetDueRules(
         Core.Entities.Appointment appointment, IEnumerable<AutomationRule> rules, List<WhatsAppMessage> earlier, DateTime now)

@@ -13,7 +13,7 @@ public class AppointmentRepository(ApplicationDbContext context)
     public Task<List<Appointment>> GetReservedAsync(int branchId, DateOnly date, int? exceptId = null) =>
         FindByCondition(a => a.FkBranchId == branchId
                 && a.AppointmentDate == date
-                && a.ReservesSlot
+                && a.TimeSlot != null
                 && a.Id != exceptId
                 && a.Status != (int)AppointmentStatus.Cancelled
                 && a.Status != (int)AppointmentStatus.NoShow)
@@ -50,7 +50,9 @@ public class AppointmentRepository(ApplicationDbContext context)
 
         var search = MobileNumber.ToLatinDigits(filter.Search ?? string.Empty).Trim().ToLowerInvariant();
         if (search.Length > 0)
-            query = query.Where(a => a.Patient!.Name.ToLower().Contains(search) || a.Patient.Mobile.Contains(search));
+            query = query.Where(a => a.FkPatientId != null
+                ? a.Patient!.Name.ToLower().Contains(search) || a.Patient.Mobile.Contains(search)
+                : a.BookedName!.ToLower().Contains(search) || a.BookedMobile!.Contains(search));
 
         var total = await query.CountAsync();
 
@@ -64,6 +66,7 @@ public class AppointmentRepository(ApplicationDbContext context)
                 : a.IsUrgent ? 1
                 : a.Status == (int)AppointmentStatus.CheckedIn ? 2
                 : 3)
+            .ThenBy(a => a.QueueNumber)
             .ThenBy(a => a.TimeSlot)
             .ThenBy(a => a.Id)
             .Skip((pageNumber - 1) * pageSize)
@@ -78,4 +81,11 @@ public class AppointmentRepository(ApplicationDbContext context)
     public async Task<int> GetLastQueueNumberAsync(int doctorId, DateOnly date) =>
         await FindByCondition(a => a.FkDoctorId == doctorId && a.AppointmentDate == date)
             .MaxAsync(a => a.QueueNumber) ?? 0;
+
+    public Task<string?> GetPatientInExamAsync(int doctorId, DateOnly fromDate) =>
+        FindByCondition(a => a.FkDoctorId == doctorId
+                && a.AppointmentDate >= fromDate
+                && a.Status == (int)AppointmentStatus.WithDoctor)
+            .Select(a => a.Patient!.Name)
+            .FirstOrDefaultAsync();
 }

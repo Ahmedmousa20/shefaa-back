@@ -72,7 +72,12 @@ public class GlobalExceptionHandlingMiddleware
         context.Response.StatusCode = (int)statusCode;
         context.Response.ContentType = "application/json";
 
-        var response = ApiResponse<string>.Fail(messageKey, message);
+        // The screen shows who is with the doctor
+        var details = exception is PatientInExamException inExam
+            ? new Dictionary<string, string[]> { ["patientName"] = [inExam.PatientName] }
+            : null;
+
+        var response = ApiResponse<string>.Fail(messageKey, message, details);
         var json = JsonSerializer.Serialize(response, new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase

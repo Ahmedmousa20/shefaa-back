@@ -17,9 +17,6 @@ public interface IDashboardRepository
     /// <summary>Bookings by the Cairo month they were made in. Months without bookings are left out.</summary>
     Task<List<DashboardPointModel>> GetBookingsByMonthAsync(int doctorId, DateOnly from);
 
-    /// <summary>Collected fees by month of the appointment. Months without any are left out.</summary>
-    Task<List<DashboardPointModel>> GetRevenueByMonthAsync(int doctorId, DateOnly from, DateOnly before);
-
     Task<(List<Appointment> Nearest, int Count)> GetPendingOnlineAsync(int doctorId, DateOnly from, int take);
 
     Task<List<DashboardActivityModel>> GetActivityAsync(int doctorId, int take);

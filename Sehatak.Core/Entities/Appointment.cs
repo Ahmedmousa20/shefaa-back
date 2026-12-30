@@ -7,8 +7,24 @@ namespace Sehatak.Core.Entities;
 [Table("appointments")]
 public class Appointment : TransactionEntityBase
 {
+    /// <summary>
+    /// Null for an online booking whose mobile is registered under another name, until the clinic says who the patient is.
+    /// The patient has to be known before arrival and before a payment.
+    /// </summary>
     [Column("fk_patient_id")]
-    public int FkPatientId { get; set; }
+    public int? FkPatientId { get; set; }
+
+    /// <summary>What the patient typed, for a booking that waited for the clinic to say who the patient is.</summary>
+    [MaxLength(200)]
+    [Column("booked_name")]
+    public string? BookedName { get; set; }
+
+    [MaxLength(20)]
+    [Column("booked_mobile")]
+    public string? BookedMobile { get; set; }
+
+    [Column("booked_whatsapp_opt_in")]
+    public bool BookedWhatsappOptIn { get; set; }
 
     [Column("fk_branch_id")]
     public int FkBranchId { get; set; }
@@ -19,8 +35,9 @@ public class Appointment : TransactionEntityBase
     [Column("appointment_date")]
     public DateOnly AppointmentDate { get; set; }
 
+    /// <summary>Optional. Patients go in by order of arrival, with or without a time.</summary>
     [Column("time_slot")]
-    public TimeOnly TimeSlot { get; set; }
+    public TimeOnly? TimeSlot { get; set; }
 
     [Column("visit_type")]
     public int VisitType { get; set; } // 0=Consultation, 1=FollowUp
@@ -33,6 +50,15 @@ public class Appointment : TransactionEntityBase
 
     [Column("payment_status")]
     public int PaymentStatus { get; set; } // 0=Unpaid, 1=Paid
+
+    /// <summary>The day the fee was collected. Null while it's unpaid.</summary>
+    [Column("fee_paid_on")]
+    public DateOnly? FeePaidOn { get; set; }
+
+    /// <summary>The file name of the transfer picture or PDF, for a fee paid electronically.</summary>
+    [MaxLength(100)]
+    [Column("payment_attachment")]
+    public string? PaymentAttachment { get; set; }
 
     [Column("status")]
     public int Status { get; set; } // 0=Pending, 1=Confirmed, 2=CheckedIn, 3=WithDoctor, 4=Completed, 5=Cancelled, 6=NoShow
@@ -52,10 +78,6 @@ public class Appointment : TransactionEntityBase
     /// <summary>Length of the visit when it was booked, so a later change of the branch durations doesn't move it.</summary>
     [Column("duration_minutes")]
     public int DurationMinutes { get; set; } = 20;
-
-    /// <summary>False for a walk-in without a slot, which joins the queue and blocks no time.</summary>
-    [Column("reserves_slot")]
-    public bool ReservesSlot { get; set; } = true;
 
     /// <summary>For a follow-up that the doctor set while writing a visit: the appointment of that visit.</summary>
     [Column("fk_source_appointment_id")]

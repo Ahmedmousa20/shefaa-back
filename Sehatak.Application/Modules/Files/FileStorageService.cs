@@ -2,17 +2,10 @@ using Sehatak.Core.Exceptions;
 
 namespace Sehatak.Application.Modules.Files;
 
-public class FileStorageService : IFileStorageService
+public class FileStorageService(IFileStore store) : IFileStorageService
 {
-    private const string PublicPrefix = "/uploads/";
-    private const string PrivatePrefix = "private/";
-
-    private readonly FileStorageOptions _options;
-
-    public FileStorageService(FileStorageOptions options)
-    {
-        _options = options;
-    }
+    // The address of a public file starts with this. It isn't the name of a folder.
+    private const string PublicUrl = "/uploads/";
 
     public async Task<string> SaveImageAsync(Stream content, string folder, ImageRules rules)
     {
@@ -25,45 +18,43 @@ public class FileStorageService : IFileStorageService
         var header = new byte[12];
         var read = await content.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false);
         var extension = DetectExtension(header.AsSpan(0, read));
-        if (extension == null || (extension == ".webp" && !rules.AllowWebP))
-            throw new BusinessValidationException("The file isn't an allowed image type.", "FILE.INVALID_TYPE");
+        if (extension == null || (extension == ".webp" && !rules.AllowWebP) || (extension == ".pdf" && !rules.AllowPdf))
+            throw new BusinessValidationException("The file isn't an allowed type.",
+                rules.AllowPdf ? "FILE.INVALID_IMAGE_OR_PDF" : "FILE.INVALID_TYPE");
 
         var name = $"{folder}/{Guid.NewGuid():N}{extension}";
-        var target = Resolve(rules.IsPrivate ? _options.PrivateRoot : _options.PublicRoot, name);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-
         content.Position = 0;
-        await using var file = new FileStream(target, FileMode.CreateNew);
-        await content.CopyToAsync(file);
+        await store.SaveAsync((rules.IsPrivate ? FileKeys.Private : FileKeys.Public) + name, content, FileKeys.GetContentType(name));
 
-        return (rules.IsPrivate ? PrivatePrefix : PublicPrefix) + name;
+        return (rules.IsPrivate ? FileKeys.Private : PublicUrl) + name;
     }
 
-    public StoredFile? OpenPrivate(string path)
+    public Task<StoredFile?> OpenPrivateAsync(string path) => IsPrivate(path) ? OpenAsync(path) : Task.FromResult<StoredFile?>(null);
+
+    public Task<StoredFile?> OpenPublicAsync(string path) => OpenAsync(FileKeys.Public + path);
+
+    public async Task<bool> PrivateExistsAsync(string path) => IsPrivate(path) && await store.ExistsAsync(path);
+
+    public async Task DeletePrivateAsync(string path)
     {
-        if (!path.StartsWith(PrivatePrefix, StringComparison.Ordinal)) return null;
-
-        var target = Resolve(_options.PrivateRoot, path[PrivatePrefix.Length..]);
-        if (!File.Exists(target)) return null;
-
-        var contentType = Path.GetExtension(target) == ".png" ? "image/png" : "image/jpeg";
-        return new StoredFile(File.OpenRead(target), contentType);
+        if (IsPrivate(path)) await store.DeleteAsync(path);
     }
 
-    private static string Resolve(string root, string relativePath)
+    private async Task<StoredFile?> OpenAsync(string key)
     {
-        var fullRoot = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
-        var target = Path.GetFullPath(Path.Combine(fullRoot, relativePath));
-        return target.StartsWith(fullRoot, StringComparison.Ordinal)
-            ? target
-            : throw new BusinessValidationException("Invalid file path.");
+        var content = FileKeys.IsSafe(key) ? await store.OpenAsync(key) : null;
+        return content == null ? null : new StoredFile(content, FileKeys.GetContentType(key));
     }
+
+    private static bool IsPrivate(string path) =>
+        path.StartsWith(FileKeys.Private, StringComparison.Ordinal) && FileKeys.IsSafe(path);
 
     private static string? DetectExtension(ReadOnlySpan<byte> header)
     {
         if (header.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return ".jpg";
         if (header.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return ".png";
         if (header.Length >= 12 && header.StartsWith("RIFF"u8) && header[8..].StartsWith("WEBP"u8)) return ".webp";
+        if (header.StartsWith("%PDF-"u8)) return ".pdf";
         return null;
     }
 }

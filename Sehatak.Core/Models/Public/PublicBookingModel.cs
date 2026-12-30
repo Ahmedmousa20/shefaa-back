@@ -20,8 +20,7 @@ public class PublicBookingModel
     [Required]
     public DateTime AppointmentDate { get; set; }
 
-    [Required]
-    public TimeSpan TimeSlot { get; set; }
+    public TimeSpan? TimeSlot { get; set; }
 
     [Required]
     public VisitType VisitType { get; set; }

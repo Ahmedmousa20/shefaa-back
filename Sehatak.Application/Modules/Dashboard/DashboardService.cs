@@ -10,6 +10,7 @@ namespace Sehatak.Application.Modules.Dashboard;
 public class DashboardService(
     IDashboardRepository dashboardRepository,
     IAppointmentRepository appointmentRepository,
+    IAccountRepository accountRepository,
     IMapper mapper) : IDashboardService
 {
     private const int TrendDays = 14;
@@ -22,8 +23,7 @@ public class DashboardService(
 
     public async Task<DashboardOverviewModel> GetOverviewAsync(int doctorId)
     {
-        var now = ClinicClock.Now;
-        var today = DateOnly.FromDateTime(now);
+        var today = ClinicClock.Today;
         var monthStart = new DateOnly(today.Year, today.Month, 1);
         var firstMonth = monthStart.AddMonths(1 - TrendMonths);
         var firstDay = today.AddDays(1 - TrendDays);
@@ -35,7 +35,8 @@ public class DashboardService(
             .Where(a => QueueOrder.Contains((AppointmentStatus)a.Status))
             .OrderBy(a => QueueRank(a.Status))
             .ThenByDescending(a => a.IsUrgent)
-            .ThenBy(a => a.TimeSlot)
+            .ThenBy(a => a.QueueNumber)
+            .ThenBy(a => a.TimeSlot ?? TimeOnly.MaxValue)
             .ThenBy(a => a.Id)
             .ToList();
 
@@ -43,14 +44,23 @@ public class DashboardService(
         bookings.Daily = FillGaps(days, await dashboardRepository.GetBookingsByDayAsync(doctorId, firstDay));
         bookings.Monthly = FillGaps(months, await dashboardRepository.GetBookingsByMonthAsync(doctorId, firstMonth));
 
-        var revenue = FillGaps(months,
-            await dashboardRepository.GetRevenueByMonthAsync(doctorId, firstMonth, monthStart.AddMonths(1)));
+        var moneyDays = await accountRepository.GetDaysAsync(doctorId, firstMonth, today);
+        var revenue = FillGaps(months, moneyDays
+            .GroupBy(d => new DateOnly(d.Date.Year, d.Date.Month, 1))
+            .Select(g => new DashboardPointModel { Date = g.Key, Value = g.Sum(d => d.Received) })
+            .ToList());
+        var otherCharges = (await accountRepository.GetChargesOfDayAsync(doctorId, today)).Where(c => c.ChargeId != null);
+
+        var todaySummary = Summarize(todays, upcoming.Count);
+        todaySummary.Collected = moneyDays.FirstOrDefault(d => d.Date == today)?.Received ?? 0;
+        todaySummary.Uncollected += otherCharges.Sum(c => c.Remaining);
+
         var (pending, pendingCount) = await dashboardRepository.GetPendingOnlineAsync(doctorId, today, ListSize);
         var (remindersLast24Hours, sentThisMonth) = await dashboardRepository.GetMessagesAsync(doctorId, monthStart);
 
         return new DashboardOverviewModel
         {
-            Today = Summarize(todays, upcoming.Count),
+            Today = todaySummary,
             Patients = await dashboardRepository.GetPatientsAsync(doctorId, monthStart),
             Bookings = bookings,
             Revenue = new DashboardRevenueModel
@@ -59,9 +69,8 @@ public class DashboardService(
                 LastMonth = revenue[^2].Value,
                 Monthly = revenue
             },
-            NextAppointment = mapper.Map<AppointmentModel?>(upcoming
-                .Where(a => a.Status != (int)AppointmentStatus.WithDoctor && today.ToDateTime(a.TimeSlot) >= now)
-                .MinBy(a => a.TimeSlot)),
+            NextAppointment = mapper.Map<AppointmentModel?>(
+                upcoming.FirstOrDefault(a => a.Status != (int)AppointmentStatus.WithDoctor)),
             UpcomingToday = mapper.Map<List<AppointmentModel>>(upcoming.Take(ListSize)),
             PendingOnline = mapper.Map<List<AppointmentModel>>(pending),
             PendingOnlineCount = pendingCount,
@@ -84,7 +93,6 @@ public class DashboardService(
             Completed = active.Count(a => a.Status == (int)AppointmentStatus.Completed),
             Remaining = remaining,
             Waiting = active.Count(a => a.Status == (int)AppointmentStatus.CheckedIn),
-            Collected = todays.Where(a => a.PaymentStatus == (int)PaymentStatus.Paid).Sum(a => a.FeeAmount ?? 0),
             Uncollected = active.Where(a => a.PaymentStatus == (int)PaymentStatus.Unpaid).Sum(a => a.FeeAmount ?? 0)
         };
     }

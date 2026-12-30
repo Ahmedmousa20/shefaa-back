@@ -80,7 +80,9 @@ const refused = async (name, key, request) => { const r = await request; check(n
 await refused('refuses a day off', 'BOOKING.DAY_CLOSED', clinic(A, { appointmentDate: friday, timeSlot: '17:00:00' }));
 await refused('refuses a past date', 'BOOKING.DATE_NOT_ALLOWED', clinic(A, { appointmentDate: '2020-01-05', timeSlot: '17:00:00' }));
 await refused('refuses a time outside the hours', 'BOOKING.OUTSIDE_HOURS', clinic(A, { timeSlot: '03:07:00' }));
-await refused('refuses a phone booking without a time', 'BOOKING.TIME_REQUIRED', clinic(A, {}));
+await refused('refuses an impossible time', 'BOOKING.INVALID_TIME', clinic(A, { timeSlot: '-01:00:00' }));
+await refused('refuses a day off without a time too', 'BOOKING.DAY_CLOSED', clinic(A, { appointmentDate: friday }));
+await refused('refuses a past date without a time too', 'BOOKING.DATE_NOT_ALLOWED', clinic(A, { appointmentDate: '2020-01-05' }));
 await refused("refuses 'online' as the clinic's own source", 'BOOKING.INVALID_SOURCE', clinic(A, { bookingSource: 0, timeSlot: '18:00:00' }));
 await refused('refuses a bad mobile number', 'BOOKING.INVALID_MOBILE', clinic(A, { patientMobile: '12345', timeSlot: '18:00:00' }));
 await refused('patients: refuses a date after the 14 days', 'BOOKING.DATE_NOT_ALLOWED',
@@ -93,6 +95,7 @@ check('settings: refuses 0 days', (await call('PUT', 'doctor-settings/booking', 
 
 // ── Status order ──
 const step = (action, id, token = A) => call('POST', `appointments/${action}/${id}`, { token });
+const page = async (token, query) => (await call('POST', `appointments/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } })).data;
 const list = async token => (await call('GET', 'appointments', { token })).data;
 const pending = (await list(A)).find(x => x.status === 0);
 check('pending can’t be checked in', (await step('check-in', pending.id)).key === 'BOOKING.INVALID_TRANSITION');
@@ -111,12 +114,42 @@ check('can move to a free slot', (await call('PUT', 'appointments', { token: A, 
 await step('cancel', phone.data.id);
 check('a cancelled slot is free again', (await clinic(A, { timeSlot: '18:20:00', patientMobile: '01155550001' })).status === 200);
 
+// ── Bookings without a time ──
+const noTime = [];
+for (const [mobile, bookingSource] of [['01155560001', 1], ['01155560002', 2]]) noTime.push(await clinic(A, { bookingSource, patientMobile: mobile }));
+check('several bookings of one day can have no time', noTime.every(r => r.status === 200 && r.data.timeSlot == null), noTime.map(r => r.json));
+const onlineNoTime = await online('01155560003', openDate, null);
+check('a patient can book online without a time', onlineNoTime.status === 200 && onlineNoTime.data.timeSlot == null, onlineNoTime.json);
+const freeBefore = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+const timed = await call('PUT', 'appointments', { token: A, body: { ...noTime[0].data, timeSlot: '21:00:00' } });
+const freeWith = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+check('a time can be added later, and only then it is taken', timed.data?.timeSlot === '21:00:00' && freeBefore.includes('09:00 PM') && !freeWith.includes('09:00 PM'), timed.json);
+const untimed = await call('PUT', 'appointments', { token: A, body: { ...timed.data, timeSlot: null } });
+check('and removed again, which frees it', untimed.status === 200 && untimed.data.timeSlot == null
+  && (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data.includes('09:00 PM'), untimed.json);
+
 const today = cairo();
 if (weekday(today) === 5) console.log('skip walk-in checks: today is a day off');
 else {
   const walkIns = [];
   for (const m of ['01200000001', '01200000002']) walkIns.push(await clinic(A, { bookingSource: 2, appointmentDate: today, patientMobile: m }));
+  // An online booking of today that waits for the clinic to say who the patient is
+  const T = await register('t');
+  const branchT = (await call('GET', 'branches', { token: T.result.data.token })).data[0].id;
+  const asT = (method, path, body) => call(method, path, { token: T.result.data.token, body });
+  await asT('POST', 'appointments', { patientName: 'احمد', patientMobile: '01255550001', fkBranchId: branchT, appointmentDate: today, visitType: 0, bookingSource: 1 });
+  const late = await online('01255550001', today, null, { branchId: branchT, patientName: 'ااحمد' });
+  if (late.status !== 200) console.log('skip the arrival check: the clinic is closed for today');
+  else {
+    const row = (await asT('GET', 'appointments/queue/today')).data.expected.find(x => x.fkPatientId === 0);
+    await asT('POST', `appointments/confirm/${row.id}`);
+    check('a patient can’t arrive before the clinic says who they are', (await asT('POST', `appointments/check-in/${row.id}`)).key === 'BOOKING.PATIENT_NOT_CHOSEN');
+    await asT('POST', `appointments/choose-patient/${row.id}`, { patientId: null });
+    check('and goes in after that', (await asT('POST', `appointments/check-in/${row.id}`)).status === 200
+      && (await asT('POST', `appointments/start-exam/${row.id}`)).status === 200);
+  }
   check('two walk-ins without a time join today', walkIns.every(r => r.status === 200), walkIns.map(r => r.json));
+  check('a booking without a time shows none', walkIns.every(r => r.data.timeSlot == null), walkIns.map(r => r.json));
   // At the same time, so two arrivals can't get one number
   await Promise.all(walkIns.map(w => step('check-in', w.data.id)));
   await step('prioritize', walkIns[1].data.id);
@@ -130,15 +163,59 @@ else {
       const screen = (await call('GET', 'appointments/waiting-screen', { token: A })).data;
       check('the waiting screen shows the current and the next patient', screen.currentQueueNumber === queue.waiting[0].queueNumber
         && screen.nextQueueNumber === queue.waiting[1].queueNumber, screen);
+      const second = await step('start-exam', walkIns[0].data.id);
+      check('a second patient can’t go in, and the answer names the first', second.status === 409
+        && second.key === 'BOOKING.PATIENT_IN_EXAM' && second.json.error.details.patientName[0] === walkIns[1].data.patientName, second.json);
     }
   }
   check('completed can’t be cancelled', (await step('cancel', walkIns[1].data.id)).status === 400);
+  // The patient of a booking was chosen wrongly
+  for (const x of (await asT('GET', 'appointments/queue/today')).data.withDoctor) await asT('POST', `appointments/complete/${x.id}`);
+  const bookT = async (patientName, patientMobile) => (await clinic(T.result.data.token, { fkBranchId: branchT, appointmentDate: today, patientName, patientMobile })).data;
+  const wrong = await bookT('احمد', '01255550011'), next = await bookT('سعاد', '01255550012');
+  for (const x of [wrong, next]) await asT('POST', `appointments/check-in/${x.id}`);
+  await asT('POST', `appointments/collect-fee/${wrong.id}`);
+  const place = (await asT('GET', 'appointments/queue/today')).data.waiting[0].queueNumber;
+  const change = (body, id = wrong.id) => asT('POST', `appointments/change-patient/${id}`, body);
+  check('a new patient needs a name and a mobile', (await change({ patientName: 'منى' })).key === 'BOOKING.INVALID_MOBILE');
+  check('a patient that isn’t there can’t be chosen', (await change({ patientId: 999999 })).status === 404);
+  check('another doctor can’t change the patient', (await call('POST', `appointments/change-patient/${wrong.id}`, { token: A, body: { patientId: 1 } })).status === 404);
+  await change({ patientName: 'منى', patientMobile: '01255550011' });
+  const moved = (await asT('GET', 'appointments/queue/today')).data.waiting;
+  check('the booking goes to the new patient and keeps its place', moved[0].id === wrong.id && moved[0].patientName === 'منى'
+    && moved[0].queueNumber === place && moved[1].id === next.id, moved);
+  const account = async id => (await asT('GET', `accounts/patients/${id}`)).data;
+  check('the paid fee goes with it', (await account(moved[0].fkPatientId))?.charges.length === 1 && (await account(wrong.fkPatientId))?.charges.length === 0,
+    [await account(moved[0].fkPatientId), await account(wrong.fkPatientId)]);
+  await change({ patientId: wrong.fkPatientId });
+  await change({ patientName: 'مني', patientMobile: '01255550011' });
+  check('the same name and mobile don’t open a second file', (await asT('GET', 'patients/by-mobile?mobile=01255550011')).data.length === 2);
+  await asT('POST', `appointments/start-exam/${wrong.id}`);
+  check('the patient can’t change once the examination starts', (await change({ patientId: wrong.fkPatientId })).key === 'BOOKING.CANNOT_CHANGE_PATIENT');
+
+  // Its own doctor, so the free times of today are known. Late in the evening there are none left.
+  const Q = (await register('q')).result.data.token;
+  const branchQ = (await call('GET', 'branches', { token: Q })).data[0].id;
+  const free = (await call('GET', `appointments/available-slots?branchId=${branchQ}&date=${today}`, { token: Q })).data;
+  const to24 = time => { const [h, m] = time.split(/[: ]/).map(Number); return `${(h % 12) + 12}:${String(m).padStart(2, '0')}:00`; };
+  const arrivals = [];
+  for (const timeSlot of [free[1] ? to24(free[1]) : null, null, free[0] ? to24(free[0]) : null])
+    arrivals.push((await clinic(Q, { fkBranchId: branchQ, appointmentDate: today, timeSlot, patientName: `مريض ${arrivals.length}`, patientMobile: `0125000000${arrivals.length}` })).data);
+  const expected = (await call('GET', 'appointments/queue/today', { token: Q })).data.expected.map(x => x.id);
+  if (free.length > 1) check('before arrival, a time comes first', expected.join() === [arrivals[2].id, arrivals[0].id, arrivals[1].id].join(), expected);
+  for (const { id } of arrivals) await step('check-in', id, Q);
+  const inOrder = arrivals.map(x => x.id).join();
+  const waiting = (await call('GET', 'appointments/queue/today', { token: Q })).data.waiting;
+  check('patients wait by order of arrival, whatever their time', waiting.map(x => x.id).join() === inOrder, waiting);
+  check('the appointment list has the same order', (await page(Q, `fromDate=${today}&toDate=${today}`)).list.map(x => x.id).join() === inOrder);
+  const overview = (await call('GET', 'dashboard/overview', { token: Q })).data;
+  check('the overview has the same order and the same next patient', overview.upcomingToday.map(x => x.id).join() === inOrder
+    && overview.nextAppointment.id === arrivals[0].id, overview);
   await step('collect-fee', walkIns[0].data.id);
   check('the fee is marked as paid', (await list(A)).find(x => x.id === walkIns[0].data.id).paymentStatus === 1);
 }
 
 // ── Appointment list ──
-const page = async (token, query) => (await call('POST', `appointments/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } })).data;
 const dayList = await page(A, `fromDate=${openDate}&toDate=${openDate}`);
 check('one day lists only that day, with names', dayList.list.length > 1 && dayList.list.every(x => x.appointmentDate.startsWith(openDate) && x.patientName && x.patientMobile), dayList.list);
 check('a mobile typed with Arabic digits finds its bookings', (await page(A, `search=${encodeURIComponent('٠١١٥٥٥٥٠٠٠١')}`)).list.map(x => x.patientMobile).join() === '01155550001');
@@ -209,6 +286,28 @@ check('the gender filter works', (await call('POST', 'patients/GetWithPaging?gen
 check('the birth date is kept, and one in the future is refused', (await call('PUT', 'patients', { token: A, body: { ...renamed.data, birthDate: '1990-05-01' } })).data?.birthDate === '1990-05-01'
   && (await call('PUT', 'patients', { token: A, body: { ...renamed.data, birthDate: cairo(2) } })).key === 'PATIENT.INVALID_BIRTH_DATE');
 check("a patient can't take another one's mobile", (await call('PUT', 'patients', { token: A, body: { ...patientFile, mobile: '01155550001' } })).key === 'PATIENT.MOBILE_EXISTS');
+// ── One mobile for a family ──
+const familyMobile = '01155550020';
+const familyDate = nextDay(20, d => d !== 5);
+const family = (timeSlot, patientName, extra = {}) => clinic(A, { timeSlot, appointmentDate: familyDate, patientName, patientMobile: familyMobile, ...extra });
+const byMobile = async (token, mobile) => (await call('GET', `patients/by-mobile?mobile=${encodeURIComponent(mobile)}`, { token })).data;
+const mother = (await family('17:00:00', 'أم أحمد')).data;
+check('another name on a registered mobile is asked about', (await family('17:20:00', 'أحمد')).key === 'BOOKING.MOBILE_OF_ANOTHER_PATIENT');
+const child = (await family('17:20:00', 'أحمد', { isNewPatient: true })).data;
+check('a new patient can have the same mobile', child?.fkPatientId && child.fkPatientId !== mother.fkPatientId, child);
+check('the same name goes to that patient', (await family('17:40:00', 'أحمد')).data?.fkPatientId === child.fkPatientId);
+const chosen = (await family('18:40:00', 'اسم تاني', { fkPatientId: mother.fkPatientId })).data;
+check('a chosen patient gets the booking, whatever name was typed', chosen?.fkPatientId === mother.fkPatientId && chosen.patientName === 'أم أحمد', chosen);
+check('the mobile finds the whole family, the oldest first', (await byMobile(A, '+20 115 555 0020')).map(p => p.id).join() === `${mother.fkPatientId},${child.fkPatientId}`);
+check("another doctor can't find them or book for them", (await byMobile(B, familyMobile)).length === 0
+  && (await call('POST', 'appointments', { token: B, body: { patientName: 'أحمد', patientMobile: familyMobile, fkPatientId: child.fkPatientId, appointmentDate: familyDate,
+    fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id, timeSlot: '17:00:00', visitType: 0, bookingSource: 1 } })).status === 404);
+const childFile = (await call('GET', `patients/${child.fkPatientId}`, { token: A })).data;
+check('spaces and spellings don’t make another name', (await family('19:00:00', ' احمد ')).data?.fkPatientId === child.fkPatientId);
+check('one more letter does', (await family('19:20:00', 'ااحمد')).key === 'BOOKING.MOBILE_OF_ANOTHER_PATIENT');
+
+check('a patient who shares a mobile can still be edited', (await call('PUT', 'patients', { token: A, body: { ...childFile, name: 'أحمد علي' } })).data?.name === 'أحمد علي');
+
 check("another doctor can't read or edit the patient", (await call('GET', `patients/${patientFile.id}`, { token: B })).status === 404
   && (await call('PUT', 'patients', { token: B, body: { ...patientFile, name: 'سرقة' } })).status === 404);
 const saveVisit = (token, body) => call('POST', 'visits', { token, body });
@@ -242,14 +341,16 @@ else {
     (await call('GET', `visits/by-patient/${examined.fkPatientId}`, { token: A })).data[0].followUp?.id].every(id => id === followUp.id));
   const again = await Promise.all(['١', '٢'].map(notes => withFollowUp({ timeSlot: '18:00:00' }, notes)));
   check('saving again books nothing new', again.every(r => r.data?.followUp?.id === followUp.id), again.map(r => r.json));
-  await clinic(A, { appointmentDate: later, timeSlot: '19:00:00' });
+  await clinic(A, { appointmentDate: later, timeSlot: '19:00:00', patientName: 'مريض معدل' });
   const refused = [await withFollowUp({ timeSlot: '19:00:00' }, 'مرفوض'), await withFollowUp({ timeSlot: '18:07:00' }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: cairo(-1) }),
-    await withFollowUp({ timeSlot: null }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
-  check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.TIME_REQUIRED,BOOKING.DAY_CLOSED', refused.map(r => r.json));
+    await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
+  check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.DAY_CLOSED', refused.map(r => r.json));
   check('a refused consultation saves nothing of the visit', (await call('GET', `visits/${visitRow.id}`, { token: A })).data.notes !== 'مرفوض');
   check("refuses another clinic's branch", (await withFollowUp({ timeSlot: '18:20:00', fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id })).status === 404);
   const moved = await withFollowUp({ timeSlot: '20:00:00' });
   check('a new time moves the same consultation', moved.data?.followUp?.id === followUp.id && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.timeSlot === '20:00:00', moved.json);
+  const noHour = await withFollowUp({ timeSlot: null });
+  check('its time can be left out', noHour.data?.followUp?.id === followUp.id && noHour.data.followUp.timeSlot == null, noHour.json);
   check('saving without it cancels it', !(await withFollowUp(null)).data.followUp && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.status === 5);
   const second = (await withFollowUp({ timeSlot: '20:00:00' })).data?.followUp;
   check('and a new one can be set after that', second && second.id !== followUp.id, second);
@@ -369,6 +470,11 @@ const html = await call('PUT', 'doctors/photo', { token: A, form: upload('<scrip
 check('refuses HTML sent as an image', html.key === 'FILE.INVALID_TYPE', html.json);
 const photo = await call('PUT', 'doctors/photo', { token: A, form: upload(png, 'x.html', 'image/png') });
 check('names the photo by its content', /^\/uploads\/doctors\/.+\.png$/.test(photo.data), photo.json);
+const openUpload = path => fetch(`${base}/uploads/${path}`);
+const openedPhoto = await fetch(`${base}${photo.data}`);
+check('anyone can open the photo', openedPhoto.status === 200 && openedPhoto.headers.get('content-type') === 'image/png'
+  && Buffer.from(await openedPhoto.arrayBuffer()).equals(Buffer.from(png)), openedPhoto.status);
+check('a missing photo is not found', (await openUpload('doctors/1/none.png')).status === 404);
 check('serves the photo', (await fetch(base + photo.data)).status === 200);
 const large = new Uint8Array(4 * 1024 * 1024 + 1); large.set(png);
 check('refuses a photo over 4 MB', (await call('PUT', 'doctors/photo', { token: A, form: upload(large, 'x.png', 'image/png') })).key === 'FILE.TOO_LARGE');
@@ -430,6 +536,33 @@ await call('PUT', `admin/drugs/${tablet.id}/active`, { token: ADMIN, body: { isA
 check('a stopped drug is not suggested', !(await search(`zz${run}`)).some(d => d.id === tablet.id));
 await call('PUT', `admin/drugs/${tablet.id}/active`, { token: ADMIN, body: { isActive: true } });
 
+// ── Medical documents ──
+const documentFile = async (token, content = png) => call('POST', 'medical-documents/files', { token, form: upload(content, 'x.png', 'image/png') });
+const documentPatient = (await call('GET', 'appointments', { token: A })).data[0];
+const paper = { fkPatientId: documentPatient.fkPatientId, fkAppointmentId: documentPatient.id, documentType: 1, title: ' CBC ', documentDate: cairo(), files: [(await documentFile(A)).data] };
+const addPaper = (fields = {}, token = A) => call('POST', 'medical-documents', { token, body: { ...paper, ...fields } });
+const papersOf = async token => (await call('GET', `medical-documents/by-patient/${paper.fkPatientId}`, { token })).data;
+const openPaper = async (name, token) => (await call('GET', `medical-documents/files?name=${name}`, { token })).status;
+const savedPaper = await addPaper();
+check('a document is saved with its files', savedPaper.data?.title === 'CBC' && (await papersOf(A))[0]?.files[0] === paper.files[0], savedPaper.json);
+check('another doctor sees no document and opens no file', (await papersOf(B)).length === 0 && (await openPaper(paper.files[0], B)) === 404 && (await openPaper(paper.files[0], A)) === 200);
+const ownerId = (await call('GET', 'doctors/me', { token: A })).data.id;
+const medicalPath = `documents/${ownerId}/${paper.files[0]}`;
+const publicTries = await Promise.all([medicalPath, `private/${medicalPath}`, `..%2Fprivate%2F${medicalPath}`, `%2E%2E%2Fprivate%2F${medicalPath}`,
+  `..%2F..%2Fprivate-uploads%2F${medicalPath}`, `..%5C..%5Cprivate-uploads%5C${medicalPath}`].map(async path => (await openUpload(path)).status));
+check('the public address can’t reach a medical file', ownerId > 0 && publicTries.every(status => status === 404), publicTries);
+check('another doctor can’t add to this patient', (await addPaper({ fkAppointmentId: null, files: [(await documentFile(B)).data] }, B)).status === 404);
+check('another doctor’s file can’t be saved', (await addPaper({ files: [(await documentFile(B)).data] })).key === 'FILE.NOT_FOUND');
+check('a document needs a file, a title and a day that has come', (await addPaper({ files: [] })).key === 'DOCUMENT.FILES_COUNT'
+  && (await addPaper({ title: ' ' })).key === 'DOCUMENT.INVALID_TEXT' && (await addPaper({ documentDate: cairo(1) })).key === 'COMMON.INVALID_DATE');
+check('a booking of another patient is refused', (await addPaper({ fkAppointmentId: 999999 })).status === 404);
+const renamedPaper = await call('PUT', `medical-documents/${savedPaper.data.id}`, { token: A, body: { ...paper, title: 'CBC 2' } });
+check('the doctor corrects a document, another doctor can’t', renamedPaper.status === 200 && (await papersOf(A))[0]?.title === 'CBC 2'
+  && (await call('PUT', `medical-documents/${savedPaper.data.id}`, { token: B, body: paper })).status === 404);
+check('another doctor can’t delete it', (await call('DELETE', `medical-documents/${savedPaper.data.id}`, { token: B })).status === 404);
+await call('DELETE', `medical-documents/${savedPaper.data.id}`, { token: A });
+check('a deleted document is gone from the list', (await papersOf(A)).length === 0);
+
 // ── Prescription ──
 const waitingNow = (await call('GET', 'appointments/queue/today', { token: A })).data.waiting[0];
 if (!waitingNow) console.log('skip prescription checks: nobody is waiting today');
@@ -457,6 +590,23 @@ else {
   check('a change in the list leaves the written prescription', (await search(`zz${run}`)).some(d => d.tradeNameEn === drugNames[0].toUpperCase())
     && (await reading()).prescription.items[0].drugName === drugNames[0]);
   check('before the end it can be removed', !(await saveVisit(A, { fkAppointmentId: id, notes: 'x' })).data.prescription && !(await reading()).prescription);
+
+  const addPhoto = async (token = A, content = png) => call('POST', 'prescriptions/photos', { token, form: upload(content, 'x.png', 'image/png') });
+  const photo = (await addPhoto()).data;
+  const withPhotos = (photos, items = []) => saveVisit(A, { fkAppointmentId: id, prescription: { items, photos, brandingType: 1 } });
+  const openPhoto = async (name, token) => (await call('GET', `prescriptions/photos?name=${encodeURIComponent(name)}`, { token })).status;
+  check('a photo alone is a prescription', (await withPhotos([photo])).data?.prescription.photos.join() === photo && (await reading()).prescription.photos.join() === photo);
+  check('the doctor opens the photo, another doctor and a visitor can’t', (await openPhoto(photo, A)) === 200 && (await openPhoto(photo, B)) === 404 && (await openPhoto(photo)) === 401);
+  check('a photo name can’t lead to another folder', (await openPhoto(`../${photo}`, B)) === 404 && (await withPhotos([`../medical/${photo}`])).key === 'FILE.NOT_FOUND');
+  check('another doctor’s photo can’t be saved here', (await withPhotos([(await addPhoto(B)).data])).key === 'FILE.NOT_FOUND');
+  check('refuses a file that isn’t a picture or a PDF', (await addPhoto(A, '<b>x</b>')).key === 'FILE.INVALID_IMAGE_OR_PDF');
+  check('refuses too many photos', (await withPhotos(Array(11).fill(photo))).key === 'PRESCRIPTION.TOO_MANY_PHOTOS');
+  const second = (await addPhoto()).data;
+  await withPhotos([second], [line]);
+  check('during the visit a removed photo is deleted, and drugs and photos go together', (await openPhoto(photo, A)) === 404
+    && (await reading()).prescription.items.length === 1 && (await reading()).prescription.photos.join() === second);
+  await saveVisit(A, { fkAppointmentId: id, notes: 'x' });
+
   const rewritten = (await prescribe([line], { notes: 'x' })).data.prescription;
   const changes = async token => (await call('GET', `prescriptions/${rewritten.id}/changes`, { token })).data;
   await prescribe([{ ...line, dose: 'قرصين' }]);
@@ -467,7 +617,120 @@ else {
   await prescribe((await reading()).prescription.items);
   const logged = await changes(A);
   check('an edit after the end keeps the version before it, and an equal save logs nothing', logged.length === 1 && logged[0].items.length === 1 && logged[0].items[0].dose === 'قرصين', logged);
+  const late = (await addPhoto()).data;
+  await withPhotos([late], [line]);
+  await withPhotos([], [line]);
+  check('a photo removed after the end stays in the log', (await changes(A))[0].photos.join() === late && (await openPhoto(late, A)) === 200);
   check('another doctor can’t read the log', (await changes(B)).length === 0);
+
+  // The record that a patient has with other doctors. One of B's patients gets the same mobile.
+  await withPhotos([late], [line]);
+  const paperOfA = await addPaper({ fkPatientId: waitingNow.fkPatientId, fkAppointmentId: id });
+  const sameMobile = (await call('GET', `patients/${waitingNow.fkPatientId}`, { token: A })).data.mobile;
+  // B is at the limit of the trial, so two of their patients are used
+  const [{ id: mine }, { id: stranger }] = (await call('GET', 'patients', { token: B })).data;
+  await call('PUT', 'patients', { token: B, body: { ...(await call('GET', `patients/${mine}`, { token: B })).data, mobile: sameMobile } });
+  const shared = (method = 'GET', path = '', body, token = B, patient = mine) => call(method, `patients/${patient}/shared-record${path}`, { token, body });
+  const people = (await shared('GET', '/people')).data;
+  if (!people.length) console.log('skip shared record checks: SharedRecords:Enabled is off');
+  else {
+    const fileStatus = async (kind, name, token = B, patient = mine) => (await shared('GET', `/${kind}?name=${name}`, undefined, token, patient)).status;
+    const other = people.find(p => p.patientId === waitingNow.fkPatientId);
+    check('the same mobile is suggested, with nothing medical', other && !other.isConfirmed
+      && Object.keys(other).every(k => ['patientId', 'name', 'gender', 'birthDate', 'isConfirmed'].includes(k)), people);
+    const closed = (await shared()).data;
+    check('nothing shows before the doctor confirms', closed.visits.length === 0 && closed.documents.length === 0 && closed.ownSpecialty.id === 1
+      && (await fileStatus('photos', late)) === 404 && (await fileStatus('documents', paperOfA.data.files[0])) === 404, closed);
+    check('a patient with another mobile can’t be confirmed', (await shared('PUT', '/people', [other.patientId], B, stranger)).key === 'PATIENT.NOT_SAME_MOBILE');
+    await shared('PUT', '/people', [other.patientId]);
+    const opened = (await shared()).data;
+    check('then the ended visit and its papers show', opened.visits.some(v => v.fkAppointmentId === id && v.prescription.items[0].drugName && v.specialty.nameAr)
+      && opened.documents.some(d => d.id === paperOfA.data.id), opened);
+    check('without the name of the doctor, the clinic or the assistant', !/doctor|branch|assistant|clinic|creation/i.test(JSON.stringify(opened).replaceAll('"doctorNumber"', '')) && !JSON.stringify(opened).includes(a.body.displayName));
+    check('and a number that tells the other doctors apart', [...opened.visits, ...opened.documents].every(x => x.doctorNumber === 1));
+    const toPrint = (await shared('GET', '/print')).data;
+    check('the printed file has the names', toPrint.doctorNames.length === 1 && toPrint.doctorNames[0] === a.body.displayName && toPrint.visits.length === opened.visits.length, toPrint);
+    check('but not of a patient of another doctor', (await shared('GET', '/print', undefined, A)).status === 404);
+    check('its files open here only', (await fileStatus('photos', late)) === 200 && (await fileStatus('documents', paperOfA.data.files[0])) === 200
+      && (await fileStatus('photos', late, B, stranger)) === 404 && (await openPhoto(late, B)) === 404 && (await openPaper(paperOfA.data.files[0], B)) === 404);
+    check('it can only be read', (await saveVisit(B, { fkAppointmentId: id, notes: 'x' })).status === 404 && (await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: B })).status === 404);
+    check('a doctor can’t open it through a patient of another doctor', (await shared('GET', '', undefined, A)).status === 404 && (await shared('GET', '/people', undefined, A)).status === 404);
+
+    // The QR code of B's patient. Nobody is signed in on its page.
+    const linkOf = (patient, token, path = '') => call(path ? 'POST' : 'GET', `patients/${patient}/access-link${path}`, { token });
+    const openLink = (token, path = '') => call('GET', `public/patient-records/${token}${path}`);
+    const token1 = (await linkOf(mine, B)).data;
+    check('the doctor gets the same link each time, another doctor gets none', /^[0-9a-f]{32}$/.test(token1) && (await linkOf(mine, B)).data === token1 && (await linkOf(mine, A)).status === 404);
+    const page = (await openLink(token1)).data;
+    check('the link opens the record, with the doctor who printed it first', page?.doctors[0].name === (await call('GET', 'doctors/me', { token: B })).data.displayName && page.doctors[1]?.name === a.body.displayName
+      && page.doctors[1].visits.some(v => v.fkAppointmentId === id), page);
+    // The random file names are left out, because one can have "fee" in it
+    check('without a diagnosis, notes, a mobile or money', page.doctors.every(d => d.visits.every(v => !('notes' in v)) && d.documents.every(x => !('notes' in x)))
+      && !/mobile|fee|amount|assistant|chronic/i.test(JSON.stringify(page).replace(/[0-9a-f]{32}/g, '')) && !JSON.stringify(page).includes(sameMobile));
+    check('its files open with the link only', (await openLink(token1, `/photos?name=${late}`)).status === 200 && (await openLink(token1, `/documents?name=${paperOfA.data.files[0]}`)).status === 200);
+    const strangerLink = (await linkOf(stranger, B)).data;
+    const strangerPage = (await openLink(strangerLink)).data;
+    check('the link of another patient shows only them', strangerPage.doctors.length === 1 && strangerPage.doctors[0].visits.length === 0 && (await openLink(strangerLink, `/photos?name=${late}`)).status === 404);
+    const token2 = (await linkOf(mine, B, '/regenerate')).data;
+    check('a new link stops the old one', token2 !== token1 && (await openLink(token1)).status === 404 && (await openLink(token1, `/photos?name=${late}`)).status === 404 && (await openLink(token2)).status === 200);
+    check('a made-up link opens nothing', (await openLink('0'.repeat(32))).status === 404 && (await openLink('x')).status === 404);
+
+    // Sensitive specialties. A already has an ended visit that B confirmed.
+    const addSpecialty = async (name, isSensitive) => {
+      const names = { name: `${name} ${run}`, nameAr: `${name} ${run}`, isActive: true };
+      return (await call('POST', 'admin/specialties', { token: ADMIN, body: { ...names, isSensitive } })).data;
+    };
+    const setSensitive = (specialty, isSensitive) => call('PUT', 'admin/specialties', { token: ADMIN, body: { ...specialty, isSensitive } });
+    const moveTo = async (token, fkSpecialtyId) => call('PUT', 'doctors', { token, body: { ...(await call('GET', 'doctors/me', { token })).data, fkSpecialtyId } });
+    const specialtyA = await addSpecialty('حساس أ', false);
+    const specialtyB = await addSpecialty('حساس ب', false);
+    check('a specialty is ordinary unless marked', specialtyA?.id && specialtyA.isSensitive === false, specialtyA);
+    check('a request must say if it is sensitive', (await setSensitive(specialtyA, undefined)).status === 400);
+    check('a doctor can’t mark a specialty', (await call('PUT', 'admin/specialties', { token: A, body: { ...specialtyA, isSensitive: true } })).status === 403);
+    await moveTo(A, specialtyA.id);
+    await moveTo(B, specialtyB.id);
+    const aIsVisible = async () => (await shared()).data.visits.length > 0;
+    check('two ordinary specialties still share', await aIsVisible());
+
+    // A gets something of B to read too
+    const paperOfB = await addPaper({ fkPatientId: mine, fkAppointmentId: null, files: [(await documentFile(B)).data] }, B);
+    await call('PUT', `patients/${waitingNow.fkPatientId}/shared-record/people`, { token: A, body: [mine] });
+    const linkOfA = (await linkOf(waitingNow.fkPatientId, A)).data;
+    check('the link of A shows B as well before the mark', (await openLink(linkOfA)).data.doctors.length === 2);
+    await setSensitive(specialtyA, true);
+    const never = JSON.stringify([(await shared()).data, (await shared('GET', '/print')).data, (await shared('GET', '/people')).data, (await openLink(token2)).data]);
+    check('marked: nothing of the old visits, no name, no specialty and no question is left', !never.includes(a.body.displayName) && !never.includes(specialtyA.name)
+      && !never.includes(`"fkAppointmentId":${id}`) && (await shared('GET', '/people')).data.length === 0 && (await shared('GET', '/print')).data.doctorNames.length === 0, never);
+    check('its files are closed to the other doctor and to their link', (await fileStatus('photos', late)) === 404 && (await fileStatus('documents', paperOfA.data.files[0])) === 404
+      && (await openLink(token2, `/photos?name=${late}`)).status === 404 && (await openLink(token2, `/documents?name=${paperOfA.data.files[0]}`)).status === 404);
+    const guess = await shared('PUT', '/people', [other.patientId]);
+    const madeUp = await shared('PUT', '/people', [999999]);
+    check('confirming it by its number answers the same as a made-up number', guess.status === 400 && JSON.stringify(guess.json) === JSON.stringify(madeUp.json), [guess.json, madeUp.json]);
+    const ofSensitive = (await openLink(linkOfA)).data;
+    check('the link of a sensitive doctor shows only their own visits', ofSensitive.doctors.length === 1 && ofSensitive.doctors[0].visits.some(v => v.fkAppointmentId === id), ofSensitive);
+    check('and opens their files', (await openLink(linkOfA, `/photos?name=${late}`)).status === 200);
+    const peopleOfA = async () => (await call('GET', `patients/${waitingNow.fkPatientId}/shared-record/people`, { token: A })).data;
+    const readByA = async () => (await call('GET', `patients/${waitingNow.fkPatientId}/shared-record`, { token: A })).data.documents.some(d => d.id === paperOfB.data.id);
+    check('a sensitive doctor still reads the ordinary specialties', (await peopleOfA()).some(p => p.patientId === mine && p.isConfirmed) && await readByA());
+    check('a doctor can’t leave a sensitive specialty', (await moveTo(A, 1)).key === 'SETTINGS.SENSITIVE_SPECIALTY');
+    check('but can save the rest of the profile', (await moveTo(A, specialtyA.id)).status === 200);
+    await setSensitive(specialtyB, true);
+    check('two sensitive doctors see nothing of each other', (await peopleOfA()).length === 0 && !(await readByA()) && !(await aIsVisible()));
+    await setSensitive(specialtyB, false);
+    await moveTo(B, specialtyA.id);
+    check('not even in the same specialty', (await peopleOfA()).length === 0 && !(await readByA()) && !(await aIsVisible()));
+    await setSensitive(specialtyA, false);
+    await moveTo(A, 1);
+    await moveTo(B, 1);
+    await shared('PUT', '/people', [other.patientId]);
+    check('without the mark the visits show again', await aIsVisible() && (await openLink(token2)).data.doctors.length === 2);
+
+    await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: A });
+    check('a deleted document stops showing', !(await shared()).data.documents.some(d => d.id === paperOfA.data.id) && (await fileStatus('documents', paperOfA.data.files[0])) === 404);
+    await shared('PUT', '/people', []);
+    check('the doctor can take the confirmation back', (await shared()).data.visits.length === 0
+      && (await openLink(token2)).data.doctors.length === 1 && (await openLink(token2, `/photos?name=${late}`)).status === 404);
+  }
 }
 
 // ── Demo requests of the company pages ──
@@ -495,10 +758,17 @@ check('assistant signs in', S && signIn.data.role === 1, signIn.json);
 for (const path of ['appointments', 'appointments/queue/today', 'patients', 'branches', 'doctor-settings/payment-methods'])
   check(`assistant can read ${path}`, (await call('GET', path, { token: S })).status === 200);
 check('assistant can book', (await clinic(S, { timeSlot: '20:00:00', patientMobile: '01155550009' })).status === 200);
-for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'drugs/search?q=pan', 'prescriptions/1/changes', 'admin/drugs/status', 'subscriptions/current',
+for (const path of ['visits', 'prescriptions', 'assistants', 'doctors', 'doctor-settings/booking', 'doctor-settings/prescription', 'doctor-settings/domain', 'doctors/me', 'visits/by-patient/1', 'drugs/search?q=pan', 'prescriptions/1/changes', 'prescriptions/photos?name=x.jpg', 'admin/drugs/status', 'subscriptions/current',
   'page-sections/by-doctor', 'page-texts/by-language', 'portfolio-items/by-type?type=0', 'page-editor', 'referrals', 'whatsapp-messages', 'whatsapp-messages/counts', 'whatsapp-account', 'dashboard/overview', 'branches/1'])
   check(`assistant is refused ${path}`, (await call('GET', path, { token: S })).status === 403);
 check('assistant can’t change a branch', (await call('PUT', 'branches', { token: S, body: branch })).status === 403);
+const assistantPaper = await addPaper({ files: [(await documentFile(S)).data] }, S);
+check('assistant adds a document in their name, sees it, and can’t delete it', (await papersOf(S))[0]?.assistantName === assistantBody.name
+  && (await openPaper((await papersOf(S))[0].files[0], S)) === 200 && (await call('DELETE', `medical-documents/${assistantPaper.data.id}`, { token: S })).status === 403
+  && (await call('PUT', `medical-documents/${assistantPaper.data.id}`, { token: S, body: paper })).status === 403);
+check('assistant is refused the QR link', (await call('GET', `patients/${paper.fkPatientId}/access-link`, { token: S })).status === 403);
+check('assistant is refused the shared record', (await call('GET', `patients/${paper.fkPatientId}/shared-record`, { token: S })).status === 403
+  && (await call('GET', `patients/${paper.fkPatientId}/shared-record/people`, { token: S })).status === 403);
 check('assistant can’t delete a patient', (await call('DELETE', 'patients/1', { token: S })).status === 403);
 
 // ── Sessions ──
@@ -512,9 +782,40 @@ await call('PUT', 'assistants', { token: A, body: { ...created.data, isActive: f
 check('a deactivated assistant is stopped at once', (await call('GET', 'appointments', { token: S })).status === 401);
 check('no token gives 401 with an error body', (r => r.status === 401 && r.key === 'AUTH.UNAUTHORIZED')(await call('GET', 'patients')));
 
-// ── Password ──
-console.log('waiting a minute: sign-in requests are limited');
+console.log('waiting a minute: sign-in and online booking requests are limited');
 await new Promise(resolve => setTimeout(resolve, 61_000));
+
+// ── Online booking with a registered mobile and another name ──
+const bookedAs = async (patientName, extra = {}) => {
+  const answer = await online(familyMobile, openDate, null, { patientName, ...extra });
+  const rows = (await page(A, `fromDate=${openDate}&toDate=${openDate}&search=${familyMobile}`)).list;
+  return { answer, row: rows.sort((x, y) => y.id - x.id)[0] };
+};
+const choose = (id, patientId, token = A) => call('POST', `appointments/choose-patient/${id}`, { token, body: { patientId } });
+const spaced = await bookedAs('احمدعلي ');
+check('online: spaces and spellings go to the same patient', spaced.row.fkPatientId === child.fkPatientId, spaced.row);
+const typo = await bookedAs('ااحمد');
+check('online: another name waits for the clinic, under the name that was typed', typo.row.fkPatientId === 0
+  && typo.row.patientName === 'ااحمد' && typo.row.patientMobile === familyMobile, typo.row);
+check('the visitor gets the same answer in both cases', JSON.stringify(typo.answer.json) === JSON.stringify(spaced.answer.json), typo.answer.json);
+check('no new file yet, and nothing in the old ones', (await byMobile(A, familyMobile)).length === 2
+  && !(await page(A, `patientId=${mother.fkPatientId}`)).list.some(x => x.id === typo.row.id));
+check('it can be accepted before that', (await call('POST', `appointments/confirm/${typo.row.id}`, { token: A })).status === 200);
+check('but it can’t be paid', (await call('POST', `appointments/collect-fee/${typo.row.id}`, { token: A })).key === 'BOOKING.PATIENT_NOT_CHOSEN'
+  && (await call('PUT', 'appointments', { token: A, body: { ...typo.row, paymentStatus: 1 } })).key === 'BOOKING.PATIENT_NOT_CHOSEN');
+check('another doctor can’t answer', (await choose(typo.row.id, null, B)).status === 404);
+check('a patient of another doctor can’t be chosen', (await choose(typo.row.id, 999999)).status === 404);
+check('same patient: the booking goes into their file', (await choose(typo.row.id, child.fkPatientId)).status === 200
+  && (await page(A, `patientId=${child.fkPatientId}`)).list.find(x => x.id === typo.row.id)?.patientName === 'أحمد علي');
+check('it is answered once', (await choose(typo.row.id, null)).key === 'BOOKING.PATIENT_ALREADY_CHOSEN');
+const stranger1 = await bookedAs('منى', { whatsappOptIn: true });
+const twice = await Promise.all([choose(stranger1.row.id, null), choose(stranger1.row.id, null)]);
+const files = await byMobile(A, familyMobile);
+check('new patient: one new file, even when two people answer together', twice.filter(r => r.status === 200).length === 1 && files.length === 3
+  && files[2].name === 'منى' && files[2].whatsappOptIn === true, [twice.map(r => r.json), files]);
+check('their next online booking goes straight to that file', (await bookedAs('مني')).row.fkPatientId === files[2].id);
+
+// ── Password ──
 const changePassword = (token, currentPassword, newPassword) => call('PUT', 'auth/password', { token, body: { currentPassword, newPassword } });
 check('the current password has to be right', (await changePassword(A, 'wrong-one', 'Another-123')).key === 'AUTH.WRONG_PASSWORD');
 check('the new password has to be new', (await changePassword(A, PASSWORD, PASSWORD)).key === 'AUTH.SAME_PASSWORD');

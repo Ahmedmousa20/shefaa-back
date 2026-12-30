@@ -14,6 +14,7 @@ public class VisitRepository(ApplicationDbContext context) : GenericRepository<V
         GetAll().AsNoTracking()
             .Where(v => v.FkPatientId == patientId)
             .Include(v => v.Prescriptions).ThenInclude(p => p.Items).ThenInclude(i => i.Drug)
+            .Include(v => v.Prescriptions).ThenInclude(p => p.Changes)
             .Include(v => v.Requests)
             .Include(v => v.Appointment).ThenInclude(a => a!.FollowUps.Where(c => !Closed.Contains(c.Status))).ThenInclude(c => c.Branch)
             .OrderByDescending(v => v.VisitDate)
