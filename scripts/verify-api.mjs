@@ -675,6 +675,56 @@ else {
     check('a new link stops the old one', token2 !== token1 && (await openLink(token1)).status === 404 && (await openLink(token1, `/photos?name=${late}`)).status === 404 && (await openLink(token2)).status === 200);
     check('a made-up link opens nothing', (await openLink('0'.repeat(32))).status === 404 && (await openLink('x')).status === 404);
 
+    // Sensitive specialties. A already has an ended visit that B confirmed.
+    const addSpecialty = async (name, isSensitive) => {
+      const names = { name: `${name} ${run}`, nameAr: `${name} ${run}`, isActive: true };
+      return (await call('POST', 'admin/specialties', { token: ADMIN, body: { ...names, isSensitive } })).data;
+    };
+    const setSensitive = (specialty, isSensitive) => call('PUT', 'admin/specialties', { token: ADMIN, body: { ...specialty, isSensitive } });
+    const moveTo = async (token, fkSpecialtyId) => call('PUT', 'doctors', { token, body: { ...(await call('GET', 'doctors/me', { token })).data, fkSpecialtyId } });
+    const specialtyA = await addSpecialty('حساس أ', false);
+    const specialtyB = await addSpecialty('حساس ب', false);
+    check('a specialty is ordinary unless marked', specialtyA?.id && specialtyA.isSensitive === false, specialtyA);
+    check('a request must say if it is sensitive', (await setSensitive(specialtyA, undefined)).status === 400);
+    check('a doctor can’t mark a specialty', (await call('PUT', 'admin/specialties', { token: A, body: { ...specialtyA, isSensitive: true } })).status === 403);
+    await moveTo(A, specialtyA.id);
+    await moveTo(B, specialtyB.id);
+    const aIsVisible = async () => (await shared()).data.visits.length > 0;
+    check('two ordinary specialties still share', await aIsVisible());
+
+    // A gets something of B to read too
+    const paperOfB = await addPaper({ fkPatientId: mine, fkAppointmentId: null, files: [(await documentFile(B)).data] }, B);
+    await call('PUT', `patients/${waitingNow.fkPatientId}/shared-record/people`, { token: A, body: [mine] });
+    const linkOfA = (await linkOf(waitingNow.fkPatientId, A)).data;
+    check('the link of A shows B as well before the mark', (await openLink(linkOfA)).data.doctors.length === 2);
+    await setSensitive(specialtyA, true);
+    const never = JSON.stringify([(await shared()).data, (await shared('GET', '/print')).data, (await shared('GET', '/people')).data, (await openLink(token2)).data]);
+    check('marked: nothing of the old visits, no name, no specialty and no question is left', !never.includes(a.body.displayName) && !never.includes(specialtyA.name)
+      && !never.includes(`"fkAppointmentId":${id}`) && (await shared('GET', '/people')).data.length === 0 && (await shared('GET', '/print')).data.doctorNames.length === 0, never);
+    check('its files are closed to the other doctor and to their link', (await fileStatus('photos', late)) === 404 && (await fileStatus('documents', paperOfA.data.files[0])) === 404
+      && (await openLink(token2, `/photos?name=${late}`)).status === 404 && (await openLink(token2, `/documents?name=${paperOfA.data.files[0]}`)).status === 404);
+    const guess = await shared('PUT', '/people', [other.patientId]);
+    const madeUp = await shared('PUT', '/people', [999999]);
+    check('confirming it by its number answers the same as a made-up number', guess.status === 400 && JSON.stringify(guess.json) === JSON.stringify(madeUp.json), [guess.json, madeUp.json]);
+    const ofSensitive = (await openLink(linkOfA)).data;
+    check('the link of a sensitive doctor shows only their own visits', ofSensitive.doctors.length === 1 && ofSensitive.doctors[0].visits.some(v => v.fkAppointmentId === id), ofSensitive);
+    check('and opens their files', (await openLink(linkOfA, `/photos?name=${late}`)).status === 200);
+    const peopleOfA = async () => (await call('GET', `patients/${waitingNow.fkPatientId}/shared-record/people`, { token: A })).data;
+    const readByA = async () => (await call('GET', `patients/${waitingNow.fkPatientId}/shared-record`, { token: A })).data.documents.some(d => d.id === paperOfB.data.id);
+    check('a sensitive doctor still reads the ordinary specialties', (await peopleOfA()).some(p => p.patientId === mine && p.isConfirmed) && await readByA());
+    check('a doctor can’t leave a sensitive specialty', (await moveTo(A, 1)).key === 'SETTINGS.SENSITIVE_SPECIALTY');
+    check('but can save the rest of the profile', (await moveTo(A, specialtyA.id)).status === 200);
+    await setSensitive(specialtyB, true);
+    check('two sensitive doctors see nothing of each other', (await peopleOfA()).length === 0 && !(await readByA()) && !(await aIsVisible()));
+    await setSensitive(specialtyB, false);
+    await moveTo(B, specialtyA.id);
+    check('not even in the same specialty', (await peopleOfA()).length === 0 && !(await readByA()) && !(await aIsVisible()));
+    await setSensitive(specialtyA, false);
+    await moveTo(A, 1);
+    await moveTo(B, 1);
+    await shared('PUT', '/people', [other.patientId]);
+    check('without the mark the visits show again', await aIsVisible() && (await openLink(token2)).data.doctors.length === 2);
+
     await call('DELETE', `medical-documents/${paperOfA.data.id}`, { token: A });
     check('a deleted document stops showing', !(await shared()).data.documents.some(d => d.id === paperOfA.data.id) && (await fileStatus('documents', paperOfA.data.files[0])) === 404);
     await shared('PUT', '/people', []);

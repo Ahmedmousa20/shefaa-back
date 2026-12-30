@@ -13,4 +13,8 @@ public class SpecialtyModel
     public string NameAr { get; set; } = string.Empty;
 
     public bool IsActive { get; set; }
+
+    /// <summary>Required, so that a request that forgets it can't open the records of a sensitive specialty.</summary>
+    [Required]
+    public bool? IsSensitive { get; set; }
 }

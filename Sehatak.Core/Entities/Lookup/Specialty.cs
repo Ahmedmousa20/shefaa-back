@@ -18,6 +18,10 @@ public class Specialty : EntityBase
     [Column("is_active")]
     public bool IsActive { get; set; } = true;
 
+    /// <summary>What a patient has with the doctors of this specialty never shows to another doctor.</summary>
+    [Column("is_sensitive")]
+    public bool IsSensitive { get; set; }
+
     [Column("creation_date")]
     public DateTime CreationDate { get; set; } = DateTime.UtcNow;
 

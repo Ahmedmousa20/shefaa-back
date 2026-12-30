@@ -1004,6 +1004,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsSensitive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_sensitive");
+
                     b.Property<DateTime?>("LastUpdateDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_update_date");

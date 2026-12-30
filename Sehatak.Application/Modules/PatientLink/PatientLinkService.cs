@@ -84,14 +84,16 @@ public class PatientLinkService(
 
     /// <summary>
     /// The patient of the link first, then the same person with other doctors, as the doctor of the link confirmed.
+    /// Only the patient of the link when its doctor has a sensitive specialty.
     /// Empty for a link that doesn't work, or when its doctor's account is stopped.
     /// </summary>
     private async Task<List<Core.Entities.Patient>> GetPeopleAsync(string token)
     {
-        var patients = patientRepository.GetAll().AsNoTracking().Include(p => p.Doctor).Where(p => p.Doctor!.IsActive);
+        var patients = patientRepository.GetAll().AsNoTracking().Include(p => p.Doctor!.Specialty).Where(p => p.Doctor!.IsActive);
         var patientId = (await repository.FirstOrDefaultAsync(l => l.Token == token))?.FkPatientId;
         var patient = await patients.FirstOrDefaultAsync(p => p.Id == patientId);
         if (patient == null) return [];
+        if (patient.Doctor!.Specialty!.IsSensitive) return [patient];
 
         var otherIds = await sharedRecords.GetConfirmedIdsAsync(patient);
         return [patient, .. await patients.Where(p => otherIds.Contains(p.Id)).OrderBy(p => p.Id).ToListAsync()];

@@ -123,9 +123,11 @@ public class SharedRecordRepository(ApplicationDbContext context) : ISharedRecor
 
     // IgnoreQueryFilters turns off every filter of the whole query it is in, so each condition is written here.
 
+    // Everything from other doctors starts here: the question, the record, the printed file, the QR page and their files.
+    // So a sensitive specialty is left out in this one place, and nothing says that it was.
     private IQueryable<Patient> SameMobile(Patient patient) =>
         context.Patients.IgnoreQueryFilters().AsNoTracking()
-            .Where(p => p.Mobile == patient.Mobile && p.FkDoctorId != patient.FkDoctorId);
+            .Where(p => p.Mobile == patient.Mobile && p.FkDoctorId != patient.FkDoctorId && !p.Doctor!.Specialty!.IsSensitive);
 
     // A doctor is still writing a visit until it ends
     private IQueryable<Visit> SharedVisits() =>
