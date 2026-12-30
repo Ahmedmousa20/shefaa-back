@@ -13,6 +13,7 @@ using Sehatak.Application.Modules.Demo;
 using Sehatak.Application.Modules.Doctor;
 using Sehatak.Application.Modules.Drug;
 using Sehatak.Application.Modules.Files;
+using Sehatak.Application.Modules.HumanCheck;
 using Sehatak.Application.Modules.Lookup;
 using Sehatak.Application.Modules.PageConfig;
 using Sehatak.Application.Modules.MedicalDocument;
@@ -64,7 +65,9 @@ public static class DependencyInjection
         services.AddAutoMapper(typeof(MappingProfile));
 
         // ── Auth ──
+        services.AddSingleton<SignInGuard>();
         services.AddScoped<IAuthService, AuthService>();
+        AddHumanCheck(services, configuration);
 
         // ── Domain Services ──
         services.AddScoped<IDoctorService, DoctorService>();
@@ -108,6 +111,15 @@ public static class DependencyInjection
         services.AddScoped<IUnit, Unit>();
 
         return services;
+    }
+
+    private static void AddHumanCheck(IServiceCollection services, IConfiguration configuration)
+    {
+        var options = configuration.GetSection("Turnstile").Get<TurnstileOptions>() ?? new TurnstileOptions();
+        if (!options.IsEmpty && !options.IsComplete)
+            throw new InvalidOperationException("Fill in both keys of the Turnstile section, or leave both empty to turn the check off.");
+        services.AddSingleton(options);
+        services.AddHttpClient<HumanCheckService>(client => client.Timeout = TimeSpan.FromSeconds(5));
     }
 
     private static void AddFiles(IServiceCollection services, IConfiguration configuration)

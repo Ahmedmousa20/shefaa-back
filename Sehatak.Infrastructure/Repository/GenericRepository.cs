@@ -7,11 +7,14 @@ namespace Sehatak.Infrastructure.Repository;
 public class GenericRepository<TEntity>(ApplicationDbContext context) : IGenericRepository<TEntity>
     where TEntity : class
 {
+    // The screens read longer lists page by page
+    private const int MaxListLength = 1000;
+
     private readonly DbSet<TEntity> _dbSet = context.Set<TEntity>();
 
     public async Task<IEnumerable<TEntity>> GetAllAsync()
     {
-        return await _dbSet.AsNoTracking().ToListAsync();
+        return await _dbSet.AsNoTracking().OrderBy(e => EF.Property<int>(e, "Id")).Take(MaxListLength).ToListAsync();
     }
 
     public async Task<TEntity?> GetByIdAsync(int id)

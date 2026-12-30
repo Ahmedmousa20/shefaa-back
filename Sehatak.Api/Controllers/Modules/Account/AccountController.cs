@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Account;
 using Sehatak.Application.Modules.Files;
@@ -90,6 +91,7 @@ public class AccountController : ControllerBase
     /// <summary>Uploads the picture or PDF of a transfer. The name it returns is sent with the payment.</summary>
     [HttpPost("attachments")]
     [AssistantAllowed]
+    [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<IActionResult> UploadAttachment(IFormFile file)
     {
         await using var content = file.OpenReadStream();

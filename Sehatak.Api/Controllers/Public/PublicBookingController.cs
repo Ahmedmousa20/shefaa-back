@@ -25,6 +25,7 @@ public class PublicBookingController : ControllerBase
     /// </summary>
     [HttpPost]
     [EnableRateLimiting(RateLimitPolicies.PublicBooking)]
+    [HumanCheck]
     public async Task<IActionResult> CreateBooking([FromBody] PublicBookingModel model) =>
         Ok(ApiResponse<PublicBookingResultModel>.Success(await _service.BookAsync(model)));
 }

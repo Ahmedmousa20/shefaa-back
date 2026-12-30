@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Sehatak.Api.Controllers.GenericBase;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Doctor;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Core.FilterParams;
@@ -31,6 +33,7 @@ public class DoctorController : GenericBaseController<Core.Entities.Doctor, Doct
         Ok(ApiResponse<string>.Success(await _doctorService.UpdateSlugAsync(GetDoctorId(), model.Slug)));
 
     [HttpPut("photo")]
+    [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<IActionResult> UpdatePhoto(IFormFile file)
     {
         await using var content = file.OpenReadStream();

@@ -22,6 +22,8 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
 {
     private const int MaxClinicBookingDays = 365;
     private const int MaxNotesLength = 1000;
+    // Enough for a family that shares a mobile
+    private const int MaxComingOnlinePerMobile = 5;
 
     private static readonly Dictionary<AppointmentStatus, AppointmentStatus[]> ValidTransitions = new()
     {
@@ -256,6 +258,8 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         var duration = GetDuration(branch, model.VisitType);
         var slot = ToSlot(model.TimeSlot);
         await EnsureCanBookAsync(branch, date, slot, duration, isOnline);
+        if (isOnline && await _repository.CountComingOnlineAsync(branch.FkDoctorId, model.PatientMobile!, ClinicClock.Today) >= MaxComingOnlinePerMobile)
+            throw new ConflictException("This mobile has too many bookings. Call the clinic.", "BOOKING.TOO_MANY_FOR_MOBILE");
 
         var patient = await _patientService.GetOrCreateForBookingAsync(model, branch.FkDoctorId, isOnline);
 
@@ -568,6 +572,10 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             // The clinic can still add a late patient, but a patient at home can't join a day that is over
             if (isOnline && IsOver(date, workingDay))
                 throw new BusinessValidationException("This date or time can't be booked.", "BOOKING.DATE_NOT_ALLOWED");
+            // As many as the times of the day, so that nobody can fill a day without end
+            if (isOnline && await _repository.CountOnlineWithoutTimeAsync(branch.Id, date)
+                >= TimeSlotGenerator.Generate(workingDay.FromTime, workingDay.ToTime, duration).Count)
+                throw new ConflictException("This day is full. Choose a time or another day.", "BOOKING.DAY_FULL");
             return;
         }
 

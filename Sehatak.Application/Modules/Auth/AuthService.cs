@@ -40,6 +40,7 @@ public class AuthService : IAuthService
     private readonly IGenericRepository<Core.Entities.Lookup.City> _cityRepo;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _configuration;
+    private readonly SignInGuard _signInGuard;
 
     public AuthService(
         IGenericRepository<Doctor> doctorRepo,
@@ -53,7 +54,8 @@ public class AuthService : IAuthService
         IGenericRepository<Core.Entities.Lookup.Specialty> specialtyRepo,
         IGenericRepository<Core.Entities.Lookup.City> cityRepo,
         IUnitOfWork unitOfWork,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        SignInGuard signInGuard)
     {
         _doctorRepo = doctorRepo;
         _branchRepo = branchRepo;
@@ -67,6 +69,7 @@ public class AuthService : IAuthService
         _cityRepo = cityRepo;
         _unitOfWork = unitOfWork;
         _configuration = configuration;
+        _signInGuard = signInGuard;
     }
 
     public async Task<ApiResponse<TokenModel>> RegisterAsync(RegisterModel model)
@@ -197,9 +200,10 @@ public class AuthService : IAuthService
 
     public async Task<ApiResponse<TokenModel>> LoginAsync(LoginModel model)
     {
+        _signInGuard.CountAttempt(UserRole.Doctor, model.Email);
         var email = model.Email.Trim().ToLowerInvariant();
         var doctor = await _doctorRepo.FirstOrDefaultAsync(d => d.Email.ToLower() == email);
-        if (doctor == null || !BCrypt.Net.BCrypt.Verify(model.Password, doctor.PasswordHash))
+        if (!IsPassword(model.Password, doctor?.PasswordHash) || doctor == null)
             return ApiResponse<TokenModel>.Fail("AUTH.INVALID_CREDENTIALS", "Invalid email or password.");
 
         if (!doctor.IsActive)
@@ -210,12 +214,13 @@ public class AuthService : IAuthService
 
     public async Task<ApiResponse<TokenModel>> LoginAssistantAsync(LoginModel model)
     {
+        _signInGuard.CountAttempt(UserRole.Assistant, model.Email);
         var email = model.Email.Trim().ToLowerInvariant();
         var assistant = await _assistantRepo.FindByCondition(a => a.Email.ToLower() == email)
             .Include(a => a.Doctor)
             .FirstOrDefaultAsync();
 
-        if (assistant == null || !BCrypt.Net.BCrypt.Verify(model.Password, assistant.PasswordHash))
+        if (!IsPassword(model.Password, assistant?.PasswordHash) || assistant == null)
             return ApiResponse<TokenModel>.Fail("AUTH.INVALID_CREDENTIALS", "Invalid email or password.");
 
         if (!assistant.IsActive || !assistant.Doctor!.IsActive)
@@ -230,6 +235,7 @@ public class AuthService : IAuthService
     /// </summary>
     public ApiResponse<TokenModel> LoginAdmin(LoginModel model)
     {
+        _signInGuard.CountAttempt(UserRole.Admin, model.Email);
         var email = _configuration["Admin:Email"];
         var password = _configuration["Admin:Password"];
 
@@ -295,6 +301,12 @@ public class AuthService : IAuthService
         SlugRules.IsValid(slug) && !await _doctorRepo.AnyAsync(d => d.Slug == slug);
 
     // ── Private helpers ──
+
+    // Compared with when there is no account, so that answer takes as long as a wrong password
+    private static readonly string NoAccountHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString());
+
+    private static bool IsPassword(string password, string? hash) =>
+        BCrypt.Net.BCrypt.Verify(password, hash ?? NoAccountHash) && hash != null;
 
     private static bool SecretEquals(string expected, string actual) =>
         CryptographicOperations.FixedTimeEquals(

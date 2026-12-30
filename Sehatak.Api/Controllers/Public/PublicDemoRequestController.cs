@@ -22,6 +22,7 @@ public class PublicDemoRequestController : ControllerBase
 
     [HttpPost]
     [EnableRateLimiting(RateLimitPolicies.PublicBooking)]
+    [HumanCheck]
     public async Task<IActionResult> Create([FromBody] PublicDemoRequestModel model)
     {
         await _service.CreateAsync(model);

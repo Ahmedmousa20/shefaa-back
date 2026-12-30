@@ -11,6 +11,9 @@ using Sehatak.Core.Models.SharedModels.Response;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The largest file a clinic uploads is 10 MB. The import of the drugs allows more on its own endpoint.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 12 * 1024 * 1024);
+
 // appsettings.json is shared and has no secrets. The secrets are in appsettings.Development.json and
 // appsettings.Production.json, which git ignores.
 
@@ -75,6 +78,10 @@ builder.Services.AddSwaggerGen(c =>
 var jwtKey = builder.Configuration["Jwt:Key"];
 if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
     throw new InvalidOperationException("Set Jwt:Key to 32 characters or more. It goes in the appsettings file of this environment.");
+// Whoever knows the key can sign in as any doctor or as the admin, so one copied from an example isn't enough
+if (builder.Environment.IsProduction()
+    && new[] { "secret", "your", "change", "example" }.Any(word => jwtKey.Contains(word, StringComparison.OrdinalIgnoreCase)))
+    throw new InvalidOperationException("Jwt:Key looks like an example. Set it to a long random value.");
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -113,14 +120,7 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // ── Rate limiting ──
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.OnRejected = async (context, cancellationToken) =>
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            ApiResponse<object>.Fail("AUTH.TOO_MANY_ATTEMPTS", "Too many attempts. Try again in a minute."), cancellationToken);
-    RateLimitPolicies.AddPolicies(options);
-});
+builder.Services.AddRateLimiter(RateLimitPolicies.AddPolicies);
 
 // ── CORS ──
 builder.Services.AddCors(options =>
@@ -166,17 +166,31 @@ if (string.IsNullOrWhiteSpace(app.Configuration["Admin:Email"]) || !(app.Configu
     app.Logger.LogWarning("The admin login is off. Set Admin:Email and an Admin:Password of 12 characters or more to turn it on.");
 
 // ── Middleware Pipeline ──
+app.UseTrustedProxies();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+}
+
+app.Use((context, next) =>
+{
+    // The browser must not guess another type for a file, or show an answer inside another site
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers.XFrameOptions = "DENY";
+    return next();
+});
 
 app.UseCors("AllowFrontend");
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
 app.UseHttpsRedirection();
-app.UseRateLimiter();
 app.UseAuthentication();
+// After the token is read, so that each user is counted alone even when a clinic shares one address
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.UseMiddleware<TenantResolutionMiddleware>();

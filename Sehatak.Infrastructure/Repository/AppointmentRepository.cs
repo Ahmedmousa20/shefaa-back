@@ -19,6 +19,20 @@ public class AppointmentRepository(ApplicationDbContext context)
                 && a.Status != (int)AppointmentStatus.NoShow)
             .ToListAsync();
 
+    public Task<int> CountOnlineWithoutTimeAsync(int branchId, DateOnly date) =>
+        CountAsync(a => a.FkBranchId == branchId
+            && a.AppointmentDate == date
+            && a.TimeSlot == null
+            && a.BookingSource == (int)BookingSource.Online
+            && a.Status != (int)AppointmentStatus.Cancelled);
+
+    public Task<int> CountComingOnlineAsync(int doctorId, string mobile, DateOnly fromDate) =>
+        CountAsync(a => a.FkDoctorId == doctorId
+            && a.AppointmentDate >= fromDate
+            && a.BookingSource == (int)BookingSource.Online
+            && (a.Status == (int)AppointmentStatus.Pending || a.Status == (int)AppointmentStatus.Confirmed)
+            && (a.FkPatientId != null ? a.Patient!.Mobile : a.BookedMobile) == mobile);
+
     public Task<Appointment?> GetFollowUpAsync(int sourceAppointmentId) =>
         GetAll().FirstOrDefaultAsync(a => a.FkSourceAppointmentId == sourceAppointmentId
             && a.Status != (int)AppointmentStatus.Cancelled

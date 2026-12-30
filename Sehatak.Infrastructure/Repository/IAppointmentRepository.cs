@@ -8,6 +8,12 @@ public interface IAppointmentRepository : IGenericRepository<Appointment>
     /// <summary>Appointments that hold a time in the branch on that day (cancelled and no-show ones don't).</summary>
     Task<List<Appointment>> GetReservedAsync(int branchId, DateOnly date, int? exceptId = null);
 
+    /// <summary>The online bookings of that day without a time that weren't cancelled.</summary>
+    Task<int> CountOnlineWithoutTimeAsync(int branchId, DateOnly date);
+
+    /// <summary>The online bookings of a mobile with that doctor that are still to come.</summary>
+    Task<int> CountComingOnlineAsync(int doctorId, string mobile, DateOnly fromDate);
+
     /// <summary>Every appointment of the doctor on that day, with its patient and branch.</summary>
     Task<List<Appointment>> GetByDateAsync(int doctorId, DateOnly date);
 
