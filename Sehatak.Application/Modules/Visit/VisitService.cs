@@ -89,7 +89,8 @@ public class VisitService : GenericService<Core.Entities.Visit, VisitModel, IVis
                 stored = new Core.Entities.Visit
                 {
                     FkAppointmentId = appointmentId,
-                    FkPatientId = appointment.FkPatientId,
+                    // Known since the patient arrived
+                    FkPatientId = appointment.FkPatientId!.Value,
                     FkDoctorId = appointment.FkDoctorId,
                     // Noon is the same day in Cairo and in UTC
                     VisitDate = appointment.AppointmentDate.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc)

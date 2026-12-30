@@ -5,6 +5,7 @@ namespace Sehatak.Core.Models;
 public class AppointmentModel
 {
     public int Id { get; set; }
+    /// <summary>0 while the clinic has to say who the patient is.</summary>
     public int FkPatientId { get; set; }
     public int FkBranchId { get; set; }
     public int FkDoctorId { get; set; }

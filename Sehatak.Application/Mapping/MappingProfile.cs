@@ -74,8 +74,8 @@ public class MappingProfile : Profile
         CreateMap<Appointment, AppointmentModel>()
             .ForMember(d => d.PaymentAttachment, opt => opt.Ignore())
             .ForMember(d => d.HasPaymentAttachment, opt => opt.MapFrom(s => s.PaymentAttachment != null))
-            .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : null))
-            .ForMember(d => d.PatientMobile, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Mobile : null))
+            .ForMember(d => d.PatientName, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Name : s.BookedName))
+            .ForMember(d => d.PatientMobile, opt => opt.MapFrom(s => s.Patient != null ? s.Patient.Mobile : s.BookedMobile))
             .ForMember(d => d.BranchName, opt => opt.MapFrom(s => s.Branch != null ? s.Branch.Name : null));
         CreateMap<AppointmentModel, Appointment>()
             .ForMember(d => d.Patient, opt => opt.Ignore())

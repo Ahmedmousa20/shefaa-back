@@ -50,7 +50,9 @@ public class AppointmentRepository(ApplicationDbContext context)
 
         var search = MobileNumber.ToLatinDigits(filter.Search ?? string.Empty).Trim().ToLowerInvariant();
         if (search.Length > 0)
-            query = query.Where(a => a.Patient!.Name.ToLower().Contains(search) || a.Patient.Mobile.Contains(search));
+            query = query.Where(a => a.FkPatientId != null
+                ? a.Patient!.Name.ToLower().Contains(search) || a.Patient.Mobile.Contains(search)
+                : a.BookedName!.ToLower().Contains(search) || a.BookedMobile!.Contains(search));
 
         var total = await query.CountAsync();
 

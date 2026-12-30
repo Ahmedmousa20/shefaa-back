@@ -14,6 +14,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
     private const int Paid = (int)PaymentStatus.Paid;
 
     // A patient owes the fee once they arrive. A fee paid before that counts too, because the money is in.
+    // The patient of such an appointment is always known.
     private static readonly Expression<Func<Appointment, bool>> HasFee = a => a.FeeAmount > 0
         && (a.PaymentStatus == Paid
             || a.Status == (int)AppointmentStatus.CheckedIn
@@ -79,7 +80,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
             .Select(a => new AccountPaymentModel
             {
                 AppointmentId = a.Id,
-                PatientId = a.FkPatientId,
+                PatientId = a.FkPatientId!.Value,
                 PatientName = a.Patient!.Name,
                 VisitType = (VisitType)a.VisitType,
                 Date = day,
@@ -177,7 +178,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
         var fees = await feesQuery
             .Select(a => new
             {
-                a.Id, a.FkPatientId, a.Patient!.Name, a.VisitType, a.AppointmentDate, a.PaymentStatus, a.FeePaidOn, a.PaymentMethod,
+                a.Id, PatientId = a.FkPatientId!.Value, a.Patient!.Name, a.VisitType, a.AppointmentDate, a.PaymentStatus, a.FeePaidOn, a.PaymentMethod,
                 HasAttachment = a.PaymentAttachment != null,
                 Fee = a.FeeAmount!.Value
             })
@@ -187,7 +188,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
         var feeModels = fees.Select(a => new AccountChargeModel
         {
             AppointmentId = a.Id,
-            PatientId = a.FkPatientId,
+            PatientId = a.PatientId,
             PatientName = a.Name,
             VisitType = (VisitType)a.VisitType,
             Date = a.AppointmentDate,
@@ -200,7 +201,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
                 new AccountPaymentModel
                 {
                     AppointmentId = a.Id,
-                    PatientId = a.FkPatientId,
+                    PatientId = a.PatientId,
                     PatientName = a.Name,
                     VisitType = (VisitType)a.VisitType,
                     Date = a.FeePaidOn ?? a.AppointmentDate,

@@ -133,6 +133,21 @@ if (weekday(today) === 5) console.log('skip walk-in checks: today is a day off')
 else {
   const walkIns = [];
   for (const m of ['01200000001', '01200000002']) walkIns.push(await clinic(A, { bookingSource: 2, appointmentDate: today, patientMobile: m }));
+  // An online booking of today that waits for the clinic to say who the patient is
+  const T = await register('t');
+  const branchT = (await call('GET', 'branches', { token: T.result.data.token })).data[0].id;
+  const asT = (method, path, body) => call(method, path, { token: T.result.data.token, body });
+  await asT('POST', 'appointments', { patientName: 'احمد', patientMobile: '01255550001', fkBranchId: branchT, appointmentDate: today, visitType: 0, bookingSource: 1 });
+  const late = await online('01255550001', today, null, { branchId: branchT, patientName: 'ااحمد' });
+  if (late.status !== 200) console.log('skip the arrival check: the clinic is closed for today');
+  else {
+    const row = (await asT('GET', 'appointments/queue/today')).data.expected.find(x => x.fkPatientId === 0);
+    await asT('POST', `appointments/confirm/${row.id}`);
+    check('a patient can’t arrive before the clinic says who they are', (await asT('POST', `appointments/check-in/${row.id}`)).key === 'BOOKING.PATIENT_NOT_CHOSEN');
+    await asT('POST', `appointments/choose-patient/${row.id}`, { patientId: null });
+    check('and goes in after that', (await asT('POST', `appointments/check-in/${row.id}`)).status === 200
+      && (await asT('POST', `appointments/start-exam/${row.id}`)).status === 200);
+  }
   check('two walk-ins without a time join today', walkIns.every(r => r.status === 200), walkIns.map(r => r.json));
   check('a booking without a time shows none', walkIns.every(r => r.data.timeSlot == null), walkIns.map(r => r.json));
   // At the same time, so two arrivals can't get one number
@@ -264,6 +279,9 @@ check("another doctor can't find them or book for them", (await byMobile(B, fami
   && (await call('POST', 'appointments', { token: B, body: { patientName: 'أحمد', patientMobile: familyMobile, fkPatientId: child.fkPatientId, appointmentDate: familyDate,
     fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id, timeSlot: '17:00:00', visitType: 0, bookingSource: 1 } })).status === 404);
 const childFile = (await call('GET', `patients/${child.fkPatientId}`, { token: A })).data;
+check('spaces and spellings don’t make another name', (await family('19:00:00', ' احمد ')).data?.fkPatientId === child.fkPatientId);
+check('one more letter does', (await family('19:20:00', 'ااحمد')).key === 'BOOKING.MOBILE_OF_ANOTHER_PATIENT');
+
 check('a patient who shares a mobile can still be edited', (await call('PUT', 'patients', { token: A, body: { ...childFile, name: 'أحمد علي' } })).data?.name === 'أحمد علي');
 
 check("another doctor can't read or edit the patient", (await call('GET', `patients/${patientFile.id}`, { token: B })).status === 404
@@ -690,9 +708,40 @@ await call('PUT', 'assistants', { token: A, body: { ...created.data, isActive: f
 check('a deactivated assistant is stopped at once', (await call('GET', 'appointments', { token: S })).status === 401);
 check('no token gives 401 with an error body', (r => r.status === 401 && r.key === 'AUTH.UNAUTHORIZED')(await call('GET', 'patients')));
 
-// ── Password ──
-console.log('waiting a minute: sign-in requests are limited');
+console.log('waiting a minute: sign-in and online booking requests are limited');
 await new Promise(resolve => setTimeout(resolve, 61_000));
+
+// ── Online booking with a registered mobile and another name ──
+const bookedAs = async (patientName, extra = {}) => {
+  const answer = await online(familyMobile, openDate, null, { patientName, ...extra });
+  const rows = (await page(A, `fromDate=${openDate}&toDate=${openDate}&search=${familyMobile}`)).list;
+  return { answer, row: rows.sort((x, y) => y.id - x.id)[0] };
+};
+const choose = (id, patientId, token = A) => call('POST', `appointments/choose-patient/${id}`, { token, body: { patientId } });
+const spaced = await bookedAs('احمدعلي ');
+check('online: spaces and spellings go to the same patient', spaced.row.fkPatientId === child.fkPatientId, spaced.row);
+const typo = await bookedAs('ااحمد');
+check('online: another name waits for the clinic, under the name that was typed', typo.row.fkPatientId === 0
+  && typo.row.patientName === 'ااحمد' && typo.row.patientMobile === familyMobile, typo.row);
+check('the visitor gets the same answer in both cases', JSON.stringify(typo.answer.json) === JSON.stringify(spaced.answer.json), typo.answer.json);
+check('no new file yet, and nothing in the old ones', (await byMobile(A, familyMobile)).length === 2
+  && !(await page(A, `patientId=${mother.fkPatientId}`)).list.some(x => x.id === typo.row.id));
+check('it can be accepted before that', (await call('POST', `appointments/confirm/${typo.row.id}`, { token: A })).status === 200);
+check('but it can’t be paid', (await call('POST', `appointments/collect-fee/${typo.row.id}`, { token: A })).key === 'BOOKING.PATIENT_NOT_CHOSEN'
+  && (await call('PUT', 'appointments', { token: A, body: { ...typo.row, paymentStatus: 1 } })).key === 'BOOKING.PATIENT_NOT_CHOSEN');
+check('another doctor can’t answer', (await choose(typo.row.id, null, B)).status === 404);
+check('a patient of another doctor can’t be chosen', (await choose(typo.row.id, 999999)).status === 404);
+check('same patient: the booking goes into their file', (await choose(typo.row.id, child.fkPatientId)).status === 200
+  && (await page(A, `patientId=${child.fkPatientId}`)).list.find(x => x.id === typo.row.id)?.patientName === 'أحمد علي');
+check('it is answered once', (await choose(typo.row.id, null)).key === 'BOOKING.PATIENT_ALREADY_CHOSEN');
+const stranger1 = await bookedAs('منى', { whatsappOptIn: true });
+const twice = await Promise.all([choose(stranger1.row.id, null), choose(stranger1.row.id, null)]);
+const files = await byMobile(A, familyMobile);
+check('new patient: one new file, even when two people answer together', twice.filter(r => r.status === 200).length === 1 && files.length === 3
+  && files[2].name === 'منى' && files[2].whatsappOptIn === true, [twice.map(r => r.json), files]);
+check('their next online booking goes straight to that file', (await bookedAs('مني')).row.fkPatientId === files[2].id);
+
+// ── Password ──
 const changePassword = (token, currentPassword, newPassword) => call('PUT', 'auth/password', { token, body: { currentPassword, newPassword } });
 check('the current password has to be right', (await changePassword(A, 'wrong-one', 'Another-123')).key === 'AUTH.WRONG_PASSWORD');
 check('the new password has to be new', (await changePassword(A, PASSWORD, PASSWORD)).key === 'AUTH.SAME_PASSWORD');

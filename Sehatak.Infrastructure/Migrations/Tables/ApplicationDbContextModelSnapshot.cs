@@ -37,6 +37,20 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("date")
                         .HasColumnName("appointment_date");
 
+                    b.Property<string>("BookedMobile")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("booked_mobile");
+
+                    b.Property<string>("BookedName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("booked_name");
+
+                    b.Property<bool>("BookedWhatsappOptIn")
+                        .HasColumnType("boolean")
+                        .HasColumnName("booked_whatsapp_opt_in");
+
                     b.Property<int>("BookingSource")
                         .HasColumnType("integer")
                         .HasColumnName("booking_source");
@@ -76,7 +90,7 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("fk_doctor_id");
 
-                    b.Property<int>("FkPatientId")
+                    b.Property<int?>("FkPatientId")
                         .HasColumnType("integer")
                         .HasColumnName("fk_patient_id");
 
@@ -2406,7 +2420,6 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .WithMany("Appointments")
                         .HasForeignKey("FkPatientId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_appointments_patients_fk_patient_id");
 
                     b.HasOne("Sehatak.Core.Entities.Appointment", "SourceAppointment")

@@ -29,6 +29,13 @@ public class AppointmentController : GenericBaseController<Core.Entities.Appoint
         return Ok(ApiResponse<bool>.Success(true));
     }
 
+    [HttpPost("choose-patient/{id}")]
+    public async Task<IActionResult> ChoosePatient(int id, [FromBody] ChoosePatientModel model)
+    {
+        await _appointmentService.ChoosePatientAsync(id, model);
+        return Ok(ApiResponse<bool>.Success(true));
+    }
+
     [HttpPost("check-in/{id}")]
     public async Task<IActionResult> CheckIn(int id)
     {

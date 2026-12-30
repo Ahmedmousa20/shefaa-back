@@ -159,11 +159,14 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         return _mapper.Map<List<PatientModel>>(await FindByMobileAsync(normalized, doctorId));
     }
 
-    public async Task<PatientModel> GetOrCreateForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline)
+    public async Task<PatientModel?> GetOrCreateForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline)
     {
-        var patient = await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        var patient = await _unitOfWork.ExecuteInTransactionAsync<Core.Entities.Patient?>(async () =>
         {
-            var found = await FindForBookingAsync(booking, doctorId, isOnline)
+            // The clinic is asked later. A visitor of the public page can't be, because that would tell them who has this number.
+            if (isOnline && await IsOfAnotherPatientAsync(booking, doctorId)) return null;
+
+            var found = await FindForBookingAsync(booking, doctorId)
                 ?? await InsertAsync(booking.PatientName!, booking.PatientMobile!, null, doctorId);
             // A booking can give the consent but not take it back: that is done in the patient's file
             if (booking.WhatsappOptIn && !found.WhatsappOptIn)
@@ -175,11 +178,17 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
             return found;
         }, PlanLock.For(doctorId));
 
-        return _mapper.Map<PatientModel>(patient);
+        return patient == null ? null : _mapper.Map<PatientModel>(patient);
+    }
+
+    private async Task<bool> IsOfAnotherPatientAsync(AppointmentModel booking, int doctorId)
+    {
+        var sameMobile = await FindByMobileAsync(booking.PatientMobile!, doctorId);
+        return sameMobile.Count > 0 && !sameMobile.Any(p => PersonName.IsSame(p.Name, booking.PatientName));
     }
 
     /// <summary>Null when the booking is for a patient who isn't registered yet.</summary>
-    private async Task<Core.Entities.Patient?> FindForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline)
+    private async Task<Core.Entities.Patient?> FindForBookingAsync(AppointmentModel booking, int doctorId)
     {
         if (booking.FkPatientId > 0)
             return await _repository.FirstOrDefaultAsync(p => p.Id == booking.FkPatientId && p.FkDoctorId == doctorId)
@@ -190,11 +199,8 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
         var sameMobile = await FindByMobileAsync(booking.PatientMobile!, doctorId);
         if (sameMobile.Count == 0) return null;
 
-        var sameName = sameMobile.FirstOrDefault(p => p.Name.Equals(booking.PatientName, StringComparison.OrdinalIgnoreCase));
+        var sameName = sameMobile.FirstOrDefault(p => PersonName.IsSame(p.Name, booking.PatientName));
         if (sameName != null) return sameName;
-
-        // A visitor of the public page can't be asked, because that would tell them who has this number
-        if (isOnline) return sameMobile[0];
 
         throw new ConflictException(
             "This mobile number belongs to a patient with another name.", "BOOKING.MOBILE_OF_ANOTHER_PATIENT");

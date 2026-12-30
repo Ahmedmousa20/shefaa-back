@@ -21,6 +21,9 @@ public interface IAppointmentService : IGenericService<Core.Entities.Appointment
     /// <summary>Books from the public page (isOnline) or from the clinic's dashboard.</summary>
     Task<AppointmentModel> CreateBookingAsync(AppointmentModel model, int doctorId, bool isOnline);
 
+    /// <summary>Says who the patient of an online booking is, when its mobile is registered under another name.</summary>
+    Task ChoosePatientAsync(int appointmentId, ChoosePatientModel model);
+
     /// <summary>
     /// Books, moves or (null) cancels the follow-up of an examined appointment.
     /// Returns the follow-up as it is now, or null when there is none.

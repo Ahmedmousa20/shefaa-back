@@ -13,6 +13,9 @@ public interface IPatientService : IGenericService<Core.Entities.Patient, Patien
     /// <summary>The doctor's patients with this mobile, the oldest first. A family can share one number.</summary>
     Task<List<PatientModel>> GetByMobileAsync(string mobile, int doctorId);
 
-    /// <summary>The patient a booking is for: a registered one, or a new one that is added now.</summary>
-    Task<PatientModel> GetOrCreateForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline);
+    /// <summary>
+    /// The patient a booking is for: a registered one, or a new one that is added now. Null for an online booking
+    /// whose mobile is registered under another name: the clinic has to say who the patient is.
+    /// </summary>
+    Task<PatientModel?> GetOrCreateForBookingAsync(AppointmentModel booking, int doctorId, bool isOnline);
 }

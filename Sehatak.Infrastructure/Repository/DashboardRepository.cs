@@ -99,7 +99,7 @@ public class DashboardRepository(ApplicationDbContext context) : IDashboardRepos
             .Select(a => new DashboardActivityModel
             {
                 AppointmentId = a.Id,
-                PatientName = a.Patient!.Name,
+                PatientName = a.FkPatientId != null ? a.Patient!.Name : a.BookedName!,
                 Status = (AppointmentStatus)a.Status,
                 IsNew = a.LastUpdateDate == null,
                 Date = a.LastUpdateDate ?? a.CreationDate

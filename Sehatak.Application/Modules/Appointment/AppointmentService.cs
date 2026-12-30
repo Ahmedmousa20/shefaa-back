@@ -137,6 +137,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
 
         if (newStatus == AppointmentStatus.CheckedIn)
         {
+            EnsurePatientIsKnown(appointment);
             // Numbers follow the order of arrival. The lock keeps two arrivals from getting the same one.
             await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
@@ -270,7 +271,10 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
 
         var appointment = new Core.Entities.Appointment
         {
-            FkPatientId = patient.Id,
+            FkPatientId = patient?.Id,
+            BookedName = patient == null ? model.PatientName : null,
+            BookedMobile = patient == null ? model.PatientMobile : null,
+            BookedWhatsappOptIn = patient == null && model.WhatsappOptIn,
             FkBranchId = branch.Id,
             FkDoctorId = branch.FkDoctorId,
             AppointmentDate = date,
@@ -290,10 +294,31 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         await _repository.SaveChangesAsync();
 
         var result = _mapper.Map<AppointmentModel>(appointment);
-        result.PatientName = patient.Name;
+        result.PatientName = patient?.Name ?? appointment.BookedName;
         result.BranchName = branch.Name;
         return result;
     }
+
+    // The lock keeps two people who answer together from opening two files
+    public Task ChoosePatientAsync(int appointmentId, ChoosePatientModel model) =>
+        _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var appointment = await GetEntityAsync(appointmentId);
+            if (appointment.FkPatientId != null)
+                throw new ConflictException("The patient of this booking is already known.", "BOOKING.PATIENT_ALREADY_CHOSEN");
+
+            var patient = await _patientService.GetOrCreateForBookingAsync(new AppointmentModel
+            {
+                FkPatientId = model.PatientId ?? 0,
+                IsNewPatient = model.PatientId == null,
+                PatientName = appointment.BookedName,
+                PatientMobile = appointment.BookedMobile,
+                WhatsappOptIn = appointment.BookedWhatsappOptIn
+            }, appointment.FkDoctorId, isOnline: false);
+
+            appointment.FkPatientId = patient!.Id;
+            return await _repository.SaveChangesAsync();
+        }, $"choose-patient:{appointmentId}");
 
     /// <summary>
     /// Edits the details, or moves the appointment to another day or time. The status only changes through
@@ -433,6 +458,9 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
     /// </summary>
     private async Task SetPaymentStatusAsync(Core.Entities.Appointment appointment, PaymentStatus status, string? attachment)
     {
+        // The money goes into the account of a patient
+        if (status == PaymentStatus.Paid) EnsurePatientIsKnown(appointment);
+
         appointment.PaymentStatus = (int)status;
         if (status == PaymentStatus.Unpaid) appointment.FeePaidOn = null;
         else appointment.FeePaidOn ??= ClinicClock.Today;
@@ -461,6 +489,12 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
 
         model.PatientName = model.PatientName.Trim();
         model.PatientMobile = mobile;
+    }
+
+    private static void EnsurePatientIsKnown(Core.Entities.Appointment appointment)
+    {
+        if (appointment.FkPatientId == null)
+            throw new ConflictException("Say who the patient of this booking is first.", "BOOKING.PATIENT_NOT_CHOSEN");
     }
 
     private static void EnsureAccepted(PaymentMethod method, PaymentMethodsModel accepted)

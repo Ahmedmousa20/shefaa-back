@@ -7,8 +7,24 @@ namespace Sehatak.Core.Entities;
 [Table("appointments")]
 public class Appointment : TransactionEntityBase
 {
+    /// <summary>
+    /// Null for an online booking whose mobile is registered under another name, until the clinic says who the patient is.
+    /// The patient has to be known before arrival and before a payment.
+    /// </summary>
     [Column("fk_patient_id")]
-    public int FkPatientId { get; set; }
+    public int? FkPatientId { get; set; }
+
+    /// <summary>What the patient typed, for a booking that waited for the clinic to say who the patient is.</summary>
+    [MaxLength(200)]
+    [Column("booked_name")]
+    public string? BookedName { get; set; }
+
+    [MaxLength(20)]
+    [Column("booked_mobile")]
+    public string? BookedMobile { get; set; }
+
+    [Column("booked_whatsapp_opt_in")]
+    public bool BookedWhatsappOptIn { get; set; }
 
     [Column("fk_branch_id")]
     public int FkBranchId { get; set; }
