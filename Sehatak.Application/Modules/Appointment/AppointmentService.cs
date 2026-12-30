@@ -320,6 +320,35 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
             return await _repository.SaveChangesAsync();
         }, $"choose-patient:{appointmentId}");
 
+    public async Task ChangePatientAsync(int appointmentId, ChangePatientModel model)
+    {
+        var chosen = new AppointmentModel
+        {
+            FkPatientId = model.PatientId ?? 0,
+            IsNewPatient = model.PatientId == null,
+            PatientName = model.PatientName,
+            PatientMobile = model.PatientMobile
+        };
+        if (model.PatientId == null) CleanPatient(chosen);
+
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var appointment = await GetEntityAsync(appointmentId);
+            // After that, the visit and the prescription are in the patient's file
+            if ((AppointmentStatus)appointment.Status is not
+                (AppointmentStatus.Pending or AppointmentStatus.Confirmed or AppointmentStatus.CheckedIn))
+                throw new BusinessValidationException(
+                    "The patient can only be changed before the examination.", "BOOKING.CANNOT_CHANGE_PATIENT");
+            if (appointment.FkSourceAppointmentId != null)
+                throw new BusinessValidationException(
+                    "This follow-up belongs to an earlier visit of the same patient.", "BOOKING.FOLLOW_UP_PATIENT");
+
+            var patient = await _patientService.GetOrCreateForBookingAsync(chosen, appointment.FkDoctorId, isOnline: false);
+            appointment.FkPatientId = patient!.Id;
+            return await _repository.SaveChangesAsync();
+        }, $"choose-patient:{appointmentId}");
+    }
+
     /// <summary>
     /// Edits the details, or moves the appointment to another day or time. The status only changes through
     /// TransitionStatusAsync, so a status in the request is ignored.
@@ -476,16 +505,19 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
     private static void ValidateRequest(AppointmentModel model, bool isOnline)
     {
         EnsureDefined(model);
-
-        if (string.IsNullOrWhiteSpace(model.PatientName) || model.PatientName.Trim().Length is < 2 or > 200)
-            throw new BusinessValidationException("Enter the patient's name.", "BOOKING.NAME_REQUIRED");
-
-        if (!MobileNumber.TryNormalize(model.PatientMobile, out var mobile))
-            throw new BusinessValidationException("Enter a valid mobile number.", "BOOKING.INVALID_MOBILE");
+        CleanPatient(model);
 
         // Otherwise the clinic's own bookings would be counted as online ones
         if (!isOnline && model.BookingSource == BookingSource.Online)
             throw new BusinessValidationException("Choose phone or walk-in as the source.", "BOOKING.INVALID_SOURCE");
+    }
+
+    private static void CleanPatient(AppointmentModel model)
+    {
+        if (string.IsNullOrWhiteSpace(model.PatientName) || model.PatientName.Trim().Length is < 2 or > 200)
+            throw new BusinessValidationException("Enter the patient's name.", "BOOKING.NAME_REQUIRED");
+        if (!MobileNumber.TryNormalize(model.PatientMobile, out var mobile))
+            throw new BusinessValidationException("Enter a valid mobile number.", "BOOKING.INVALID_MOBILE");
 
         model.PatientName = model.PatientName.Trim();
         model.PatientMobile = mobile;

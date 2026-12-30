@@ -194,13 +194,13 @@ public class PatientService : GenericService<Core.Entities.Patient, PatientModel
             return await _repository.FirstOrDefaultAsync(p => p.Id == booking.FkPatientId && p.FkDoctorId == doctorId)
                 ?? throw new NotFoundException("Patient", booking.FkPatientId);
 
-        if (booking.IsNewPatient) return null;
-
         var sameMobile = await FindByMobileAsync(booking.PatientMobile!, doctorId);
         if (sameMobile.Count == 0) return null;
 
         var sameName = sameMobile.FirstOrDefault(p => PersonName.IsSame(p.Name, booking.PatientName));
         if (sameName != null) return sameName;
+
+        if (booking.IsNewPatient) return null;
 
         throw new ConflictException(
             "This mobile number belongs to a patient with another name.", "BOOKING.MOBILE_OF_ANOTHER_PATIENT");

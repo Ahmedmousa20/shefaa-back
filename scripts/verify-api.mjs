@@ -169,6 +169,30 @@ else {
     }
   }
   check('completed can’t be cancelled', (await step('cancel', walkIns[1].data.id)).status === 400);
+  // The patient of a booking was chosen wrongly
+  for (const x of (await asT('GET', 'appointments/queue/today')).data.withDoctor) await asT('POST', `appointments/complete/${x.id}`);
+  const bookT = async (patientName, patientMobile) => (await clinic(T.result.data.token, { fkBranchId: branchT, appointmentDate: today, patientName, patientMobile })).data;
+  const wrong = await bookT('احمد', '01255550011'), next = await bookT('سعاد', '01255550012');
+  for (const x of [wrong, next]) await asT('POST', `appointments/check-in/${x.id}`);
+  await asT('POST', `appointments/collect-fee/${wrong.id}`);
+  const place = (await asT('GET', 'appointments/queue/today')).data.waiting[0].queueNumber;
+  const change = (body, id = wrong.id) => asT('POST', `appointments/change-patient/${id}`, body);
+  check('a new patient needs a name and a mobile', (await change({ patientName: 'منى' })).key === 'BOOKING.INVALID_MOBILE');
+  check('a patient that isn’t there can’t be chosen', (await change({ patientId: 999999 })).status === 404);
+  check('another doctor can’t change the patient', (await call('POST', `appointments/change-patient/${wrong.id}`, { token: A, body: { patientId: 1 } })).status === 404);
+  await change({ patientName: 'منى', patientMobile: '01255550011' });
+  const moved = (await asT('GET', 'appointments/queue/today')).data.waiting;
+  check('the booking goes to the new patient and keeps its place', moved[0].id === wrong.id && moved[0].patientName === 'منى'
+    && moved[0].queueNumber === place && moved[1].id === next.id, moved);
+  const account = async id => (await asT('GET', `accounts/patients/${id}`)).data;
+  check('the paid fee goes with it', (await account(moved[0].fkPatientId))?.charges.length === 1 && (await account(wrong.fkPatientId))?.charges.length === 0,
+    [await account(moved[0].fkPatientId), await account(wrong.fkPatientId)]);
+  await change({ patientId: wrong.fkPatientId });
+  await change({ patientName: 'مني', patientMobile: '01255550011' });
+  check('the same name and mobile don’t open a second file', (await asT('GET', 'patients/by-mobile?mobile=01255550011')).data.length === 2);
+  await asT('POST', `appointments/start-exam/${wrong.id}`);
+  check('the patient can’t change once the examination starts', (await change({ patientId: wrong.fkPatientId })).key === 'BOOKING.CANNOT_CHANGE_PATIENT');
+
   // Its own doctor, so the free times of today are known. Late in the evening there are none left.
   const Q = (await register('q')).result.data.token;
   const branchQ = (await call('GET', 'branches', { token: Q })).data[0].id;

@@ -24,6 +24,9 @@ public interface IAppointmentService : IGenericService<Core.Entities.Appointment
     /// <summary>Says who the patient of an online booking is, when its mobile is registered under another name.</summary>
     Task ChoosePatientAsync(int appointmentId, ChoosePatientModel model);
 
+    /// <summary>Corrects who a booking is for, until the examination starts. The booking keeps its place in the queue.</summary>
+    Task ChangePatientAsync(int appointmentId, ChangePatientModel model);
+
     /// <summary>
     /// Books, moves or (null) cancels the follow-up of an examined appointment.
     /// Returns the follow-up as it is now, or null when there is none.
