@@ -19,8 +19,9 @@ public class Appointment : TransactionEntityBase
     [Column("appointment_date")]
     public DateOnly AppointmentDate { get; set; }
 
+    /// <summary>Optional. Patients go in by order of arrival, with or without a time.</summary>
     [Column("time_slot")]
-    public TimeOnly TimeSlot { get; set; }
+    public TimeOnly? TimeSlot { get; set; }
 
     [Column("visit_type")]
     public int VisitType { get; set; } // 0=Consultation, 1=FollowUp
@@ -61,10 +62,6 @@ public class Appointment : TransactionEntityBase
     /// <summary>Length of the visit when it was booked, so a later change of the branch durations doesn't move it.</summary>
     [Column("duration_minutes")]
     public int DurationMinutes { get; set; } = 20;
-
-    /// <summary>False for a walk-in without a slot, which joins the queue and blocks no time.</summary>
-    [Column("reserves_slot")]
-    public bool ReservesSlot { get; set; } = true;
 
     /// <summary>For a follow-up that the doctor set while writing a visit: the appointment of that visit.</summary>
     [Column("fk_source_appointment_id")]

@@ -67,11 +67,16 @@ public static partial class AutomationText
         "patient" => OneLine(appointment.Patient!.Name),
         "doctor" => OneLine(appointment.Doctor!.DisplayName),
         "date" => ArabicDigits(appointment.AppointmentDate.ToString("dddd d MMMM", Arabic)),
-        "time" => ArabicDigits(appointment.TimeSlot.ToString("h:mm", CultureInfo.InvariantCulture)) + (appointment.TimeSlot.Hour < 12 ? " ص" : " م"),
+        "time" => TimeOf(appointment.TimeSlot),
         "branch" => OneLine(appointment.Branch!.Name),
         "fee" => ArabicDigits((appointment.FeeAmount ?? 0).ToString("0.##", CultureInfo.InvariantCulture)) + " جنيه",
         _ => throw new ArgumentOutOfRangeException(nameof(variable))
     };
+
+    // Meta doesn't take an empty value
+    private static string TimeOf(TimeOnly? time) => time is { } slot
+        ? ArabicDigits(slot.ToString("h:mm", CultureInfo.InvariantCulture)) + (slot.Hour < 12 ? " ص" : " م")
+        : "(حسب ترتيب الوصول)";
 
     // Meta refuses a value with a new line, a tab or many spaces
     private static string OneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

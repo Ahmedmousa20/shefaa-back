@@ -13,7 +13,7 @@ public class AppointmentRepository(ApplicationDbContext context)
     public Task<List<Appointment>> GetReservedAsync(int branchId, DateOnly date, int? exceptId = null) =>
         FindByCondition(a => a.FkBranchId == branchId
                 && a.AppointmentDate == date
-                && a.ReservesSlot
+                && a.TimeSlot != null
                 && a.Id != exceptId
                 && a.Status != (int)AppointmentStatus.Cancelled
                 && a.Status != (int)AppointmentStatus.NoShow)
@@ -64,6 +64,7 @@ public class AppointmentRepository(ApplicationDbContext context)
                 : a.IsUrgent ? 1
                 : a.Status == (int)AppointmentStatus.CheckedIn ? 2
                 : 3)
+            .ThenBy(a => a.QueueNumber)
             .ThenBy(a => a.TimeSlot)
             .ThenBy(a => a.Id)
             .Skip((pageNumber - 1) * pageSize)

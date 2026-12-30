@@ -80,7 +80,9 @@ const refused = async (name, key, request) => { const r = await request; check(n
 await refused('refuses a day off', 'BOOKING.DAY_CLOSED', clinic(A, { appointmentDate: friday, timeSlot: '17:00:00' }));
 await refused('refuses a past date', 'BOOKING.DATE_NOT_ALLOWED', clinic(A, { appointmentDate: '2020-01-05', timeSlot: '17:00:00' }));
 await refused('refuses a time outside the hours', 'BOOKING.OUTSIDE_HOURS', clinic(A, { timeSlot: '03:07:00' }));
-await refused('refuses a phone booking without a time', 'BOOKING.TIME_REQUIRED', clinic(A, {}));
+await refused('refuses an impossible time', 'BOOKING.INVALID_TIME', clinic(A, { timeSlot: '-01:00:00' }));
+await refused('refuses a day off without a time too', 'BOOKING.DAY_CLOSED', clinic(A, { appointmentDate: friday }));
+await refused('refuses a past date without a time too', 'BOOKING.DATE_NOT_ALLOWED', clinic(A, { appointmentDate: '2020-01-05' }));
 await refused("refuses 'online' as the clinic's own source", 'BOOKING.INVALID_SOURCE', clinic(A, { bookingSource: 0, timeSlot: '18:00:00' }));
 await refused('refuses a bad mobile number', 'BOOKING.INVALID_MOBILE', clinic(A, { patientMobile: '12345', timeSlot: '18:00:00' }));
 await refused('patients: refuses a date after the 14 days', 'BOOKING.DATE_NOT_ALLOWED',
@@ -93,6 +95,7 @@ check('settings: refuses 0 days', (await call('PUT', 'doctor-settings/booking', 
 
 // ── Status order ──
 const step = (action, id, token = A) => call('POST', `appointments/${action}/${id}`, { token });
+const page = async (token, query) => (await call('POST', `appointments/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } })).data;
 const list = async token => (await call('GET', 'appointments', { token })).data;
 const pending = (await list(A)).find(x => x.status === 0);
 check('pending can’t be checked in', (await step('check-in', pending.id)).key === 'BOOKING.INVALID_TRANSITION');
@@ -111,12 +114,27 @@ check('can move to a free slot', (await call('PUT', 'appointments', { token: A, 
 await step('cancel', phone.data.id);
 check('a cancelled slot is free again', (await clinic(A, { timeSlot: '18:20:00', patientMobile: '01155550001' })).status === 200);
 
+// ── Bookings without a time ──
+const noTime = [];
+for (const [mobile, bookingSource] of [['01155560001', 1], ['01155560002', 2]]) noTime.push(await clinic(A, { bookingSource, patientMobile: mobile }));
+check('several bookings of one day can have no time', noTime.every(r => r.status === 200 && r.data.timeSlot == null), noTime.map(r => r.json));
+const onlineNoTime = await online('01155560003', openDate, null);
+check('a patient can book online without a time', onlineNoTime.status === 200 && onlineNoTime.data.timeSlot == null, onlineNoTime.json);
+const freeBefore = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+const timed = await call('PUT', 'appointments', { token: A, body: { ...noTime[0].data, timeSlot: '21:00:00' } });
+const freeWith = (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data;
+check('a time can be added later, and only then it is taken', timed.data?.timeSlot === '21:00:00' && freeBefore.includes('09:00 PM') && !freeWith.includes('09:00 PM'), timed.json);
+const untimed = await call('PUT', 'appointments', { token: A, body: { ...timed.data, timeSlot: null } });
+check('and removed again, which frees it', untimed.status === 200 && untimed.data.timeSlot == null
+  && (await call('GET', `public/doctors/${slug}/slots?branchId=${branch.id}&date=${openDate}`)).data.includes('09:00 PM'), untimed.json);
+
 const today = cairo();
 if (weekday(today) === 5) console.log('skip walk-in checks: today is a day off');
 else {
   const walkIns = [];
   for (const m of ['01200000001', '01200000002']) walkIns.push(await clinic(A, { bookingSource: 2, appointmentDate: today, patientMobile: m }));
   check('two walk-ins without a time join today', walkIns.every(r => r.status === 200), walkIns.map(r => r.json));
+  check('a booking without a time shows none', walkIns.every(r => r.data.timeSlot == null), walkIns.map(r => r.json));
   // At the same time, so two arrivals can't get one number
   await Promise.all(walkIns.map(w => step('check-in', w.data.id)));
   await step('prioritize', walkIns[1].data.id);
@@ -136,12 +154,29 @@ else {
     }
   }
   check('completed can’t be cancelled', (await step('cancel', walkIns[1].data.id)).status === 400);
+  // Its own doctor, so the free times of today are known. Late in the evening there are none left.
+  const Q = (await register('q')).result.data.token;
+  const branchQ = (await call('GET', 'branches', { token: Q })).data[0].id;
+  const free = (await call('GET', `appointments/available-slots?branchId=${branchQ}&date=${today}`, { token: Q })).data;
+  const to24 = time => { const [h, m] = time.split(/[: ]/).map(Number); return `${(h % 12) + 12}:${String(m).padStart(2, '0')}:00`; };
+  const arrivals = [];
+  for (const timeSlot of [free[1] ? to24(free[1]) : null, null, free[0] ? to24(free[0]) : null])
+    arrivals.push((await clinic(Q, { fkBranchId: branchQ, appointmentDate: today, timeSlot, patientName: `مريض ${arrivals.length}`, patientMobile: `0125000000${arrivals.length}` })).data);
+  const expected = (await call('GET', 'appointments/queue/today', { token: Q })).data.expected.map(x => x.id);
+  if (free.length > 1) check('before arrival, a time comes first', expected.join() === [arrivals[2].id, arrivals[0].id, arrivals[1].id].join(), expected);
+  for (const { id } of arrivals) await step('check-in', id, Q);
+  const inOrder = arrivals.map(x => x.id).join();
+  const waiting = (await call('GET', 'appointments/queue/today', { token: Q })).data.waiting;
+  check('patients wait by order of arrival, whatever their time', waiting.map(x => x.id).join() === inOrder, waiting);
+  check('the appointment list has the same order', (await page(Q, `fromDate=${today}&toDate=${today}`)).list.map(x => x.id).join() === inOrder);
+  const overview = (await call('GET', 'dashboard/overview', { token: Q })).data;
+  check('the overview has the same order and the same next patient', overview.upcomingToday.map(x => x.id).join() === inOrder
+    && overview.nextAppointment.id === arrivals[0].id, overview);
   await step('collect-fee', walkIns[0].data.id);
   check('the fee is marked as paid', (await list(A)).find(x => x.id === walkIns[0].data.id).paymentStatus === 1);
 }
 
 // ── Appointment list ──
-const page = async (token, query) => (await call('POST', `appointments/GetWithPaging?${query}`, { token, body: { pageNumber: 1, pageSize: 50 } })).data;
 const dayList = await page(A, `fromDate=${openDate}&toDate=${openDate}`);
 check('one day lists only that day, with names', dayList.list.length > 1 && dayList.list.every(x => x.appointmentDate.startsWith(openDate) && x.patientName && x.patientMobile), dayList.list);
 check('a mobile typed with Arabic digits finds its bookings', (await page(A, `search=${encodeURIComponent('٠١١٥٥٥٥٠٠٠١')}`)).list.map(x => x.patientMobile).join() === '01155550001');
@@ -266,12 +301,14 @@ else {
   check('saving again books nothing new', again.every(r => r.data?.followUp?.id === followUp.id), again.map(r => r.json));
   await clinic(A, { appointmentDate: later, timeSlot: '19:00:00', patientName: 'مريض معدل' });
   const refused = [await withFollowUp({ timeSlot: '19:00:00' }, 'مرفوض'), await withFollowUp({ timeSlot: '18:07:00' }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: cairo(-1) }),
-    await withFollowUp({ timeSlot: null }), await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
-  check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.TIME_REQUIRED,BOOKING.DAY_CLOSED', refused.map(r => r.json));
+    await withFollowUp({ timeSlot: '18:00:00', appointmentDate: friday })];
+  check('refuses a consultation at a bad time', refused.map(r => r.key).join() === 'BOOKING.SLOT_TAKEN,BOOKING.OUTSIDE_HOURS,BOOKING.DATE_NOT_ALLOWED,BOOKING.DAY_CLOSED', refused.map(r => r.json));
   check('a refused consultation saves nothing of the visit', (await call('GET', `visits/${visitRow.id}`, { token: A })).data.notes !== 'مرفوض');
   check("refuses another clinic's branch", (await withFollowUp({ timeSlot: '18:20:00', fkBranchId: (await call('GET', 'branches', { token: B })).data[0].id })).status === 404);
   const moved = await withFollowUp({ timeSlot: '20:00:00' });
   check('a new time moves the same consultation', moved.data?.followUp?.id === followUp.id && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.timeSlot === '20:00:00', moved.json);
+  const noHour = await withFollowUp({ timeSlot: null });
+  check('its time can be left out', noHour.data?.followUp?.id === followUp.id && noHour.data.followUp.timeSlot == null, noHour.json);
   check('saving without it cancels it', !(await withFollowUp(null)).data.followUp && (await call('GET', `appointments/${followUp.id}`, { token: A })).data.status === 5);
   const second = (await withFollowUp({ timeSlot: '20:00:00' })).data?.followUp;
   check('and a new one can be set after that', second && second.id !== followUp.id, second);

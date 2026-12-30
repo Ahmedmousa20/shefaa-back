@@ -21,6 +21,9 @@ public static class ClinicClock
 
     public static DateOnly Today => DateOnly.FromDateTime(Now);
 
+    /// <summary>The day number that working days use. .NET weeks start on Sunday (0), ours on Saturday (0).</summary>
+    public static int DayOfWeek(DateOnly date) => ((int)date.DayOfWeek + 1) % 7;
+
     /// <summary>The moment the current Cairo month began, in UTC.</summary>
     public static DateTime MonthStartUtc
     {

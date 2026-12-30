@@ -117,15 +117,11 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("queue_number");
 
-                    b.Property<bool>("ReservesSlot")
-                        .HasColumnType("boolean")
-                        .HasColumnName("reserves_slot");
-
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
 
-                    b.Property<TimeOnly>("TimeSlot")
+                    b.Property<TimeOnly?>("TimeSlot")
                         .HasColumnType("time without time zone")
                         .HasColumnName("time_slot");
 
@@ -150,7 +146,7 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.HasIndex("FkBranchId", "AppointmentDate", "TimeSlot")
                         .IsUnique()
                         .HasDatabaseName("ux_appointments_reserved_slot")
-                        .HasFilter("reserves_slot AND status NOT IN (5, 6)");
+                        .HasFilter("status NOT IN (5, 6)");
 
                     b.ToTable("appointments", (string)null);
                 });

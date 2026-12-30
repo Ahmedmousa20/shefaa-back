@@ -9,10 +9,9 @@ public class AppointmentModel
     public int FkBranchId { get; set; }
     public int FkDoctorId { get; set; }
     public DateTime AppointmentDate { get; set; }
-    /// <summary>Null only when adding a walk-in without a slot.</summary>
+    /// <summary>Null when the patient has a day only.</summary>
     public TimeSpan? TimeSlot { get; set; }
     public int DurationMinutes { get; set; }
-    public bool ReservesSlot { get; set; }
     public VisitType VisitType { get; set; }
     public BookingSource BookingSource { get; set; }
     public PaymentMethod PaymentMethod { get; set; }

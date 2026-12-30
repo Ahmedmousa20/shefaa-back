@@ -23,8 +23,7 @@ public class DashboardService(
 
     public async Task<DashboardOverviewModel> GetOverviewAsync(int doctorId)
     {
-        var now = ClinicClock.Now;
-        var today = DateOnly.FromDateTime(now);
+        var today = ClinicClock.Today;
         var monthStart = new DateOnly(today.Year, today.Month, 1);
         var firstMonth = monthStart.AddMonths(1 - TrendMonths);
         var firstDay = today.AddDays(1 - TrendDays);
@@ -36,7 +35,8 @@ public class DashboardService(
             .Where(a => QueueOrder.Contains((AppointmentStatus)a.Status))
             .OrderBy(a => QueueRank(a.Status))
             .ThenByDescending(a => a.IsUrgent)
-            .ThenBy(a => a.TimeSlot)
+            .ThenBy(a => a.QueueNumber)
+            .ThenBy(a => a.TimeSlot ?? TimeOnly.MaxValue)
             .ThenBy(a => a.Id)
             .ToList();
 
@@ -69,9 +69,8 @@ public class DashboardService(
                 LastMonth = revenue[^2].Value,
                 Monthly = revenue
             },
-            NextAppointment = mapper.Map<AppointmentModel?>(upcoming
-                .Where(a => a.Status != (int)AppointmentStatus.WithDoctor && today.ToDateTime(a.TimeSlot) >= now)
-                .MinBy(a => a.TimeSlot)),
+            NextAppointment = mapper.Map<AppointmentModel?>(
+                upcoming.FirstOrDefault(a => a.Status != (int)AppointmentStatus.WithDoctor)),
             UpcomingToday = mapper.Map<List<AppointmentModel>>(upcoming.Take(ListSize)),
             PendingOnline = mapper.Map<List<AppointmentModel>>(pending),
             PendingOnlineCount = pendingCount,

@@ -19,11 +19,11 @@ public class WhatsAppMessageRepository(ApplicationDbContext context)
             .Where(a => a.Status == (int)AppointmentStatus.Completed
                 ? a.LastUpdateDate >= changedSince
                 : (a.Status == (int)AppointmentStatus.Pending || a.Status == (int)AppointmentStatus.Confirmed)
-                    && a.ReservesSlot && a.AppointmentDate >= today
+                    && a.AppointmentDate >= today
                     && (a.AppointmentDate <= lastDay || (a.LastUpdateDate ?? a.CreationDate) >= changedSince))
             .Include(a => a.Patient)
             .Include(a => a.Doctor)
-            .Include(a => a.Branch)
+            .Include(a => a.Branch!.WorkingDays)
             .Include(a => a.SourceAppointment)
             .OrderBy(a => a.AppointmentDate).ThenBy(a => a.TimeSlot)
             .ToListAsync();
