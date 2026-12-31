@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.MedicalDocument;
@@ -55,6 +56,7 @@ public class MedicalDocumentController : ControllerBase
     /// <summary>Uploads a picture or PDF. The name it returns is saved with the document.</summary>
     [HttpPost("files")]
     [AssistantAllowed]
+    [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<IActionResult> UploadFile(IFormFile file)
     {
         await using var content = file.OpenReadStream();

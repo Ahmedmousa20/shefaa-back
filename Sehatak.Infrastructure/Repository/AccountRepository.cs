@@ -110,7 +110,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
     }
 
     public async Task<AccountDebtModel> GetDebtAsync(int doctorId) =>
-        await Balances(context.Set<Patient>().Where(p => p.FkDoctorId == doctorId))
+        await Balances(doctorId, context.Set<Patient>().Where(p => p.FkDoctorId == doctorId))
             .Where(b => b.Charged > b.Paid)
             .GroupBy(b => 1)
             .Select(g => new AccountDebtModel { Remaining = g.Sum(b => b.Charged - b.Paid), PatientsCount = g.Count() })
@@ -127,7 +127,7 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
                 || p.Mobile.Contains(search)
                 || (p.PatientCode != null && p.PatientCode.ToLower().Contains(search)));
 
-        var balances = Balances(patients);
+        var balances = Balances(doctorId, patients);
         balances = filter.OnlyOwing ? balances.Where(b => b.Charged > b.Paid) : balances.Where(b => b.Charged > 0);
 
         var total = await balances.CountAsync();
@@ -160,17 +160,24 @@ public class AccountRepository(ApplicationDbContext context) : GenericRepository
     private IQueryable<ChargePayment> Payments(int doctorId) =>
         context.Set<ChargePayment>().AsNoTracking().Where(p => p.Charge!.FkDoctorId == doctorId);
 
-    private static IQueryable<PatientBalanceModel> Balances(IQueryable<Patient> patients) =>
-        patients.Select(p => new PatientBalanceModel
+    // Adds up all the money once for each patient. Asking about each patient alone took over a second in a clinic with 20,000.
+    private IQueryable<PatientBalanceModel> Balances(int doctorId, IQueryable<Patient> patients)
+    {
+        var totals = Fees(doctorId)
+            .Select(a => new { PatientId = a.FkPatientId!.Value, Charged = a.FeeAmount!.Value, Paid = a.PaymentStatus == Paid ? a.FeeAmount!.Value : 0 })
+            .Concat(Charges(doctorId).Select(c => new { PatientId = c.FkPatientId, Charged = c.Amount, Paid = c.Payments.Sum(p => p.Amount) }))
+            .GroupBy(x => x.PatientId)
+            .Select(g => new { PatientId = g.Key, Charged = g.Sum(x => x.Charged), Paid = g.Sum(x => x.Paid) });
+
+        return patients.Join(totals, p => p.Id, t => t.PatientId, (p, t) => new PatientBalanceModel
         {
             PatientId = p.Id,
             PatientName = p.Name,
             PatientMobile = p.Mobile,
-            Charged = p.Appointments.AsQueryable().Where(HasFee).Sum(a => a.FeeAmount!.Value)
-                + p.Charges.Sum(c => c.Amount),
-            Paid = p.Appointments.AsQueryable().Where(HasFee).Where(a => a.PaymentStatus == Paid).Sum(a => a.FeeAmount!.Value)
-                + p.Charges.SelectMany(c => c.Payments).Sum(x => x.Amount)
+            Charged = t.Charged,
+            Paid = t.Paid
         });
+    }
 
     private static async Task<List<AccountChargeModel>> LoadChargesAsync(
         IQueryable<Appointment> feesQuery, IQueryable<PatientCharge> chargesQuery)

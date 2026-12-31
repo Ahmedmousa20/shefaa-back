@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Sehatak.Api.Controllers.GenericBase;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Subscription;
 using Sehatak.Core.FilterParams;
@@ -43,6 +45,7 @@ public class SubscriptionController : GenericBaseController<Core.Entities.Subscr
         Ok(ApiResponse<IReadOnlyList<PaymentAccountModel>>.Success(_subscriptionService.GetPaymentAccounts()));
 
     [HttpPost("upload-receipt")]
+    [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<IActionResult> UploadReceipt(IFormFile file, [FromForm] PaymentRequestModel request)
     {
         // Before the file is stored

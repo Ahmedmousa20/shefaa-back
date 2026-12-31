@@ -12,6 +12,9 @@ public class AppointmentConfiguration : IEntityTypeConfiguration<Appointment>
 
         builder.HasIndex(a => new { a.FkDoctorId, a.AppointmentDate });
         builder.HasIndex(a => new { a.FkBranchId, a.AppointmentDate });
+        // The dashboard and the accounts count by these days, and would read every booking of the doctor without them
+        builder.HasIndex(a => new { a.FkDoctorId, a.CreationDate });
+        builder.HasIndex(a => new { a.FkDoctorId, a.FeePaidOn });
 
         // Last line of defence against double booking (rows without a time never clash): 5 = cancelled, 6 = no-show
         builder.HasIndex(a => new { a.FkBranchId, a.AppointmentDate, a.TimeSlot })

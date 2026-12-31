@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Sehatak.Api.Controllers.GenericBase;
+using Sehatak.Api.Filters;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Prescription;
 using Sehatak.Core.FilterParams;
@@ -24,6 +26,7 @@ public class PrescriptionController : GenericBaseController<Core.Entities.Prescr
 
     /// <summary>Uploads a picture or PDF of a paper prescription. The name it returns is saved with the visit.</summary>
     [HttpPost("photos")]
+    [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<IActionResult> UploadPhoto(IFormFile file)
     {
         await using var content = file.OpenReadStream();

@@ -18,7 +18,6 @@ public class UploadsController(IFileStorageService fileStorage) : ControllerBase
 
         // A new picture gets a new name, so the browser can keep this one
         Response.Headers.CacheControl = "public, max-age=31536000, immutable";
-        Response.Headers.XContentTypeOptions = "nosniff";
         return File(file.Content, file.ContentType);
     }
 }

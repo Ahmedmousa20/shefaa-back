@@ -22,6 +22,7 @@ public class AuthController : ControllerBase
     [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [HumanCheck]
     public async Task<IActionResult> Register([FromBody] RegisterModel model)
     {
         var result = await _authService.RegisterAsync(model);
