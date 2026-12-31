@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sehatak.Application.Common;
+using Sehatak.Core.Entities.Lookup;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.FilterParams;
@@ -17,13 +18,16 @@ public class AdminService : IAdminService
 {
     private readonly IGenericRepository<Core.Entities.Doctor> _doctorRepo;
     private readonly IGenericRepository<Core.Entities.Subscription> _subscriptionRepo;
+    private readonly IGenericRepository<SubscriptionPlanEntity> _planRepo;
 
     public AdminService(
         IGenericRepository<Core.Entities.Doctor> doctorRepo,
-        IGenericRepository<Core.Entities.Subscription> subscriptionRepo)
+        IGenericRepository<Core.Entities.Subscription> subscriptionRepo,
+        IGenericRepository<SubscriptionPlanEntity> planRepo)
     {
         _doctorRepo = doctorRepo;
         _subscriptionRepo = subscriptionRepo;
+        _planRepo = planRepo;
     }
 
     public async Task<PaginatedResult<AdminDoctorModel>> GetDoctorsAsync(
@@ -136,6 +140,34 @@ public class AdminService : IAdminService
         subscription.RequestedBillingCycle = null;
         subscription.ExpiresAt = billingCycle == BillingCycle.Annual ? start.AddYears(1) : start.AddMonths(1);
 
+        await _subscriptionRepo.SaveChangesAsync();
+    }
+
+    public async Task SetDefaultTrialDaysAsync(int days)
+    {
+        var trial = await _planRepo.GetByIdAsync((int)SubscriptionPlan.Trial)
+            ?? throw new NotFoundException("Subscription plan", (int)SubscriptionPlan.Trial);
+
+        trial.TrialDays = days;
+        await _planRepo.SaveChangesAsync();
+    }
+
+    public async Task SetTrialDaysAsync(int subscriptionId, int days)
+    {
+        var subscription = await GetSubscriptionAsync(subscriptionId);
+        if (subscription.Plan != (int)SubscriptionPlan.Trial || subscription.Status == (int)SubscriptionStatus.Cancelled)
+            throw new BusinessValidationException("This doctor isn't on a trial.", "ADMIN.NOT_ON_TRIAL");
+
+        var expiresAt = (subscription.ActivatedAt ?? subscription.CreationDate).AddDays(days);
+        subscription.ExpiresAt = expiresAt;
+        // A receipt under review keeps waiting
+        if (subscription.Status == (int)SubscriptionStatus.Expired && expiresAt > DateTime.UtcNow)
+            subscription.Status = (int)SubscriptionStatus.Trial;
+
+        var doctor = await _doctorRepo.GetByIdAsync(subscription.FkDoctorId)
+            ?? throw new NotFoundException("Doctor", subscription.FkDoctorId);
+        doctor.TrialEndDate = expiresAt;
+        // Both repositories share one context, so this saves the subscription and the doctor together
         await _subscriptionRepo.SaveChangesAsync();
     }
 

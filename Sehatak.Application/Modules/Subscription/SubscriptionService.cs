@@ -15,8 +15,6 @@ namespace Sehatak.Application.Modules.Subscription;
 
 public class SubscriptionService : GenericService<Core.Entities.Subscription, SubscriptionModel, IGenericRepository<Core.Entities.Subscription>, BaseFilterParams>, ISubscriptionService
 {
-    private const int TrialDays = 7;
-
     private readonly IGenericRepository<Core.Entities.Branch> _branchRepo;
     private readonly IGenericRepository<Core.Entities.Assistant> _assistantRepo;
     private readonly IGenericRepository<Core.Entities.WhatsAppMessage> _waMessageRepo;
@@ -57,6 +55,10 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         var plans = await _planRepo.ListAsync(p => p.IsActive && p.Id != (int)SubscriptionPlan.Trial);
         return _mapper.Map<IEnumerable<SubscriptionPlanModel>>(plans.OrderBy(p => p.SortOrder));
     }
+
+    public async Task<int> GetTrialDaysAsync() =>
+        (await GetPlanAsync((int)SubscriptionPlan.Trial)).TrialDays
+            ?? throw new InvalidOperationException("The trial has no length in lookup.subscription_plans.");
 
     public IReadOnlyList<PaymentAccountModel> GetPaymentAccounts() =>
         new[] { ("instapay", _accounts.InstaPay), ("vodafone_cash", _accounts.VodafoneCash) }
@@ -126,7 +128,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
             BillingCycle = (int)BillingCycle.Monthly,
             Status = (int)SubscriptionStatus.Trial,
             ActivatedAt = now,
-            ExpiresAt = now.AddDays(TrialDays)
+            ExpiresAt = now.AddDays(await GetTrialDaysAsync())
         };
 
         await _repository.AddAsync(trial);

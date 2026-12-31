@@ -49,3 +49,9 @@ public class ActivateSubscriptionModel
     [Required]
     public BillingCycle? BillingCycle { get; set; }
 }
+
+public class TrialDaysModel
+{
+    [Required, Range(1, 365)]
+    public int? Days { get; set; }
+}

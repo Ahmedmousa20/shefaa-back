@@ -40,6 +40,10 @@ public class SubscriptionPlanEntity
     [Column("whatsapp_messages_limit")]
     public int? WhatsAppMessagesLimit { get; set; }
 
+    /// <summary>How long the free trial of a new doctor is. Only the trial has it, and the admin changes it.</summary>
+    [Column("trial_days")]
+    public int? TrialDays { get; set; }
+
     [Column("sort_order")]
     public int SortOrder { get; set; }
 

@@ -507,7 +507,24 @@ const rejected = (await call('GET', 'subscriptions/current', { token: A })).data
 check('the doctor learns that the receipt was rejected', rejected.status === 0 && !!rejected.receiptRejectedAt, rejected);
 await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
 check('a new receipt clears the rejection', (await call('GET', 'subscriptions/current', { token: A })).data.receiptRejectedAt == null);
+// ── Length of the trial ──
+const setTrial = (path, days, token = ADMIN) => call('PUT', `admin/subscriptions/${path}trial-days`, { token, body: { days } });
+const trialOfA = async () => (await call('GET', 'subscriptions/current', { token: A })).data;
+const daysOf = trial => Math.round((Date.parse(trial.expiresAt) - Date.parse(trial.activatedAt)) / 864e5);
+const defaultDays = (await call('GET', 'subscriptions/trial-days')).data;
+check('a new doctor gets the default trial', daysOf(await trialOfA()) === defaultDays, [defaultDays, await trialOfA()]);
+await setTrial(`${review.id}/`, 45);
+check('the admin makes one trial longer', daysOf(await trialOfA()) === 45 && (await call('GET', 'doctors/me', { token: A })).data.trialEndDate === (await trialOfA()).expiresAt, await trialOfA());
+await setTrial(`${review.id}/`, 10);
+check('and shorter', daysOf(await trialOfA()) === 10);
+check('a doctor can’t change it', (await setTrial(`${review.id}/`, 90, A)).status === 403 && (await setTrial('', 90, A)).status === 403);
+check('refuses a trial without a length, of 0 days, or over a year', (await Promise.all([undefined, 0, 366].map(days => setTrial('', days)))).every(r => r.status === 400));
+await setTrial('', 14);
+const later14 = await register('trial14');
+check('the default counts for new doctors only', daysOf((await call('GET', 'subscriptions/current', { token: later14.result.data.token })).data) === 14 && daysOf(await trialOfA()) === 10);
+await setTrial('', defaultDays);
 await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
+check('a paid plan has no trial to change', (await setTrial(`${review.id}/`, 45)).key === 'ADMIN.NOT_ON_TRIAL');
 check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
 
 // ── Drug list ──

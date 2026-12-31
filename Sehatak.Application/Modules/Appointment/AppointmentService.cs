@@ -1,6 +1,7 @@
 using System.Globalization;
 using AutoMapper;
 using Sehatak.Application.Common;
+using Sehatak.Application.Constants;
 using Sehatak.Application.Generic;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.Patient;
@@ -22,8 +23,6 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
 {
     private const int MaxClinicBookingDays = 365;
     private const int MaxNotesLength = 1000;
-    // Enough for a family that shares a mobile
-    private const int MaxComingOnlinePerMobile = 5;
 
     private static readonly Dictionary<AppointmentStatus, AppointmentStatus[]> ValidTransitions = new()
     {
@@ -41,6 +40,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
     private readonly IDoctorSettingService _settingService;
     private readonly IPaymentAttachmentService _attachmentService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly LimitOptions _limits;
 
     public AppointmentService(
         IAppointmentRepository repository,
@@ -52,6 +52,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         IDoctorSettingService settingService,
         IPaymentAttachmentService attachmentService,
         IUnitOfWork unitOfWork,
+        LimitOptions limits,
         IMapper mapper)
         : base(repository, mapper)
     {
@@ -63,6 +64,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         _settingService = settingService;
         _attachmentService = attachmentService;
         _unitOfWork = unitOfWork;
+        _limits = limits;
     }
 
     public override async Task<PaginatedResult<AppointmentModel>> GetAllWithPagingAsync(
@@ -258,7 +260,7 @@ public class AppointmentService : GenericService<Core.Entities.Appointment, Appo
         var duration = GetDuration(branch, model.VisitType);
         var slot = ToSlot(model.TimeSlot);
         await EnsureCanBookAsync(branch, date, slot, duration, isOnline);
-        if (isOnline && await _repository.CountComingOnlineAsync(branch.FkDoctorId, model.PatientMobile!, ClinicClock.Today) >= MaxComingOnlinePerMobile)
+        if (isOnline && await _repository.CountComingOnlineAsync(branch.FkDoctorId, model.PatientMobile!, ClinicClock.Today) >= _limits.OnlineBookingsPerMobile)
             throw new ConflictException("This mobile has too many bookings. Call the clinic.", "BOOKING.TOO_MANY_FOR_MOBILE");
 
         var patient = await _patientService.GetOrCreateForBookingAsync(model, branch.FkDoctorId, isOnline);

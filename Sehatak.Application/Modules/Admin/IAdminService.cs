@@ -10,6 +10,10 @@ public interface IAdminService
     Task SetDoctorActiveAsync(int doctorId, bool isActive);
     Task<PaginatedResult<AdminSubscriptionModel>> GetSubscriptionsAsync(PagingAndSortingParams paging, AdminSubscriptionFilterParams filter);
     Task ActivateSubscriptionAsync(int subscriptionId, ActivateSubscriptionModel model);
+    /// <summary>The trial of the doctors who sign up from now on.</summary>
+    Task SetDefaultTrialDaysAsync(int days);
+    /// <summary>The whole trial of one doctor, counted from its first day. It can also reopen a trial that ended.</summary>
+    Task SetTrialDaysAsync(int subscriptionId, int days);
     Task RejectReceiptAsync(int subscriptionId);
     Task<string?> GetReceiptUrlAsync(int subscriptionId);
 }

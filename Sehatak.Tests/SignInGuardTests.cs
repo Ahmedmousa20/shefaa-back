@@ -1,3 +1,4 @@
+using Sehatak.Application.Constants;
 using Sehatak.Application.Modules.Auth;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
@@ -9,7 +10,7 @@ public class SignInGuardTests
     [Fact]
     public void Stops_the_eleventh_attempt_however_the_email_is_typed()
     {
-        using var guard = new SignInGuard();
+        using var guard = new SignInGuard(new LimitOptions());
         for (var i = 0; i < 10; i++) guard.CountAttempt(UserRole.Doctor, "a@example.com");
 
         var refused = Assert.Throws<CustomException>(() => guard.CountAttempt(UserRole.Doctor, " A@Example.com "));
@@ -19,7 +20,7 @@ public class SignInGuardTests
     [Fact]
     public void Other_accounts_are_not_affected()
     {
-        using var guard = new SignInGuard();
+        using var guard = new SignInGuard(new LimitOptions());
         for (var i = 0; i < 10; i++) guard.CountAttempt(UserRole.Doctor, "a@example.com");
 
         guard.CountAttempt(UserRole.Doctor, "b@example.com");

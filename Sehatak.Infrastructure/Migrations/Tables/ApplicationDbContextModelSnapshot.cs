@@ -1083,6 +1083,10 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
 
+                    b.Property<int?>("TrialDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("trial_days");
+
                     b.Property<int?>("WhatsAppMessagesLimit")
                         .HasColumnType("integer")
                         .HasColumnName("whatsapp_messages_limit");
@@ -1103,6 +1107,7 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                             PatientsLimit = 30,
                             PriceMonthly = 0m,
                             SortOrder = 0,
+                            TrialDays = 30,
                             WhatsAppMessagesLimit = 50
                         },
                         new
