@@ -108,6 +108,7 @@ public static class DependencyInjection
 
         // ── Platform administration ──
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IAdminPlanService, AdminPlanService>();
         services.AddScoped<IDemoRequestService, DemoRequestService>();
 
         // ── Unit (Service Aggregator) ──

@@ -6,13 +6,13 @@ public class SubscriptionModel
 {
     public int Id { get; set; }
     public int FkDoctorId { get; set; }
-    public SubscriptionPlan Plan { get; set; }
-    public BillingCycle BillingCycle { get; set; }
+    public int Plan { get; set; }
     public SubscriptionStatus Status { get; set; }
     public bool HasReceipt { get; set; }
     public string? PaymentMethod { get; set; }
-    public SubscriptionPlan? RequestedPlan { get; set; }
-    public BillingCycle? RequestedBillingCycle { get; set; }
+    public int? RequestedPlan { get; set; }
+    public string? RequestedPlanName { get; set; }
+    public string? RequestedPlanNameAr { get; set; }
     public DateTime? ReceiptRejectedAt { get; set; }
     public DateTime? ActivatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }

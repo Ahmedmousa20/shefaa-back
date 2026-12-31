@@ -8,5 +8,6 @@ public enum PlanLimitType
     Branches,
     Assistants,
     Patients,
-    WhatsAppMessages
+    WhatsAppMessages,
+    Automations
 }

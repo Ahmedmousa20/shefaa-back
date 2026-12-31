@@ -1045,9 +1045,21 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("assistants_limit");
 
+                    b.Property<int?>("AutomationsLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("automations_limit");
+
                     b.Property<int?>("BranchesLimit")
                         .HasColumnType("integer")
                         .HasColumnName("branches_limit");
+
+                    b.Property<int?>("DurationUnit")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_unit");
+
+                    b.Property<int?>("DurationValue")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_value");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -1069,15 +1081,15 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         .HasColumnType("integer")
                         .HasColumnName("patients_limit");
 
+                    b.Property<decimal>("Price")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price");
+
                     b.Property<decimal?>("PriceAnnual")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("price_annual");
-
-                    b.Property<decimal>("PriceMonthly")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("numeric(10,2)")
-                        .HasColumnName("price_monthly");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -1100,12 +1112,13 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         {
                             Id = 0,
                             AssistantsLimit = 0,
+                            AutomationsLimit = 20,
                             BranchesLimit = 1,
                             IsActive = true,
                             Name = "Trial",
                             NameAr = "تجربة مجانية",
                             PatientsLimit = 30,
-                            PriceMonthly = 0m,
+                            Price = 0m,
                             SortOrder = 0,
                             TrialDays = 30,
                             WhatsAppMessagesLimit = 50
@@ -1114,11 +1127,14 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         {
                             Id = 1,
                             AssistantsLimit = 1,
+                            AutomationsLimit = 20,
                             BranchesLimit = 1,
+                            DurationUnit = 1,
+                            DurationValue = 1,
                             IsActive = true,
                             Name = "Starter",
-                            NameAr = "ستارتر",
-                            PriceMonthly = 499m,
+                            NameAr = "Starter",
+                            Price = 499m,
                             SortOrder = 1,
                             WhatsAppMessagesLimit = 300
                         },
@@ -1126,11 +1142,14 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         {
                             Id = 2,
                             AssistantsLimit = 3,
+                            AutomationsLimit = 20,
                             BranchesLimit = 3,
+                            DurationUnit = 1,
+                            DurationValue = 1,
                             IsActive = true,
                             Name = "Pro",
-                            NameAr = "برو",
-                            PriceMonthly = 999m,
+                            NameAr = "Pro",
+                            Price = 999m,
                             SortOrder = 2,
                             WhatsAppMessagesLimit = 1500
                         },
@@ -1138,11 +1157,14 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                         {
                             Id = 3,
                             AssistantsLimit = 15,
+                            AutomationsLimit = 20,
                             BranchesLimit = 10,
+                            DurationUnit = 1,
+                            DurationValue = 1,
                             IsActive = true,
                             Name = "Clinic",
-                            NameAr = "كلينيك",
-                            PriceMonthly = 2499m,
+                            NameAr = "Clinic",
+                            Price = 2499m,
                             SortOrder = 3,
                             WhatsAppMessagesLimit = 6000
                         });

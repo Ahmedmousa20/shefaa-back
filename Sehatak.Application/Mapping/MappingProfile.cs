@@ -2,6 +2,7 @@ using AutoMapper;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Entities.Lookup;
 using Sehatak.Core.Models;
+using Sehatak.Core.Models.Admin;
 using Sehatak.Core.Models.Public;
 using Sehatak.Application.Modules.PageConfig;
 
@@ -127,9 +128,13 @@ public class MappingProfile : Profile
 
         // ── Subscription ──
         CreateMap<Subscription, SubscriptionModel>()
-            .ForMember(d => d.HasReceipt, opt => opt.MapFrom(s => s.ReceiptImageUrl != null));
+            .ForMember(d => d.HasReceipt, opt => opt.MapFrom(s => s.ReceiptImageUrl != null))
+            .ForMember(d => d.RequestedPlanName, opt => opt.Ignore())
+            .ForMember(d => d.RequestedPlanNameAr, opt => opt.Ignore());
         CreateMap<SubscriptionModel, Subscription>();
         CreateMap<SubscriptionPlanEntity, SubscriptionPlanModel>();
+        CreateMap<SubscriptionPlanEntity, AdminPlanModel>()
+            .ForMember(d => d.DoctorsCount, opt => opt.Ignore());
 
         // ── WhatsApp ──
         CreateMap<WhatsAppMessage, WhatsAppMessageModel>().ReverseMap()

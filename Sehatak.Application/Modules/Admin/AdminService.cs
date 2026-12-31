@@ -102,12 +102,10 @@ public class AdminService : IAdminService
                 FkDoctorId = s.FkDoctorId,
                 DoctorName = s.Doctor!.DisplayName,
                 DoctorEmail = s.Doctor.Email,
-                Plan = (SubscriptionPlan)s.Plan,
-                BillingCycle = (BillingCycle)s.BillingCycle,
+                Plan = s.Plan,
                 Status = (SubscriptionStatus)s.Status,
                 HasReceipt = s.ReceiptImageUrl != null,
-                RequestedPlan = (SubscriptionPlan?)s.RequestedPlan,
-                RequestedBillingCycle = (BillingCycle?)s.RequestedBillingCycle,
+                RequestedPlan = s.RequestedPlan,
                 PaymentMethod = s.PaymentMethod,
                 ActivatedAt = s.ActivatedAt,
                 ExpiresAt = s.ExpiresAt
@@ -117,28 +115,25 @@ public class AdminService : IAdminService
 
     public async Task ActivateSubscriptionAsync(int subscriptionId, ActivateSubscriptionModel model)
     {
-        var plan = model.Plan!.Value;
-        var billingCycle = model.BillingCycle!.Value;
-
-        if (plan == SubscriptionPlan.Trial || !Enum.IsDefined(plan) || !Enum.IsDefined(billingCycle))
-            throw new BusinessValidationException("Choose a paid plan and a billing cycle.");
+        // A hidden plan too: the doctor may have paid for it before it was hidden
+        var plan = model.Plan == (int)SubscriptionPlan.Trial ? null : await _planRepo.GetByIdAsync(model.Plan!.Value);
+        if (plan == null)
+            throw new BusinessValidationException("Choose a paid plan.", "PLAN.INVALID_CHOICE");
 
         var subscription = await GetSubscriptionAsync(subscriptionId);
         var now = DateTime.UtcNow;
 
         // Renewing the same plan early adds to the time already paid for
-        var start = subscription.Plan == (int)plan && subscription.ExpiresAt > now
+        var start = subscription.Plan == plan.Id && subscription.ExpiresAt > now
             ? subscription.ExpiresAt.Value
             : now;
 
-        subscription.Plan = (int)plan;
-        subscription.BillingCycle = (int)billingCycle;
+        subscription.Plan = plan.Id;
         subscription.Status = (int)SubscriptionStatus.Active;
         subscription.ActivatedAt = now;
         subscription.ReceiptRejectedAt = null;
         subscription.RequestedPlan = null;
-        subscription.RequestedBillingCycle = null;
-        subscription.ExpiresAt = billingCycle == BillingCycle.Annual ? start.AddYears(1) : start.AddMonths(1);
+        subscription.ExpiresAt = plan.EndFrom(start);
 
         await _subscriptionRepo.SaveChangesAsync();
     }
@@ -186,7 +181,6 @@ public class AdminService : IAdminService
         subscription.Status = (int)status;
         subscription.ReceiptRejectedAt = DateTime.UtcNow;
         subscription.RequestedPlan = null;
-        subscription.RequestedBillingCycle = null;
         await _subscriptionRepo.SaveChangesAsync();
     }
 

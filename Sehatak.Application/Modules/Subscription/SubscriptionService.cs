@@ -19,6 +19,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
     private readonly IGenericRepository<Core.Entities.Assistant> _assistantRepo;
     private readonly IGenericRepository<Core.Entities.WhatsAppMessage> _waMessageRepo;
     private readonly IGenericRepository<Core.Entities.Patient> _patientRepo;
+    private readonly IGenericRepository<Core.Entities.AutomationRule> _ruleRepo;
     private readonly IGenericRepository<SubscriptionPlanEntity> _planRepo;
     private readonly IUnitOfWork _unitOfWork;
     private readonly PaymentAccountOptions _accounts;
@@ -29,6 +30,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         IGenericRepository<Core.Entities.Assistant> assistantRepo,
         IGenericRepository<Core.Entities.WhatsAppMessage> waMessageRepo,
         IGenericRepository<Core.Entities.Patient> patientRepo,
+        IGenericRepository<Core.Entities.AutomationRule> ruleRepo,
         IGenericRepository<SubscriptionPlanEntity> planRepo,
         IUnitOfWork unitOfWork,
         IOptions<PaymentAccountOptions> accounts,
@@ -39,6 +41,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         _assistantRepo = assistantRepo;
         _waMessageRepo = waMessageRepo;
         _patientRepo = patientRepo;
+        _ruleRepo = ruleRepo;
         _planRepo = planRepo;
         _unitOfWork = unitOfWork;
         _accounts = accounts.Value;
@@ -47,13 +50,22 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
     public async Task<SubscriptionModel?> GetCurrentSubscriptionAsync(int doctorId)
     {
         var subscription = await GetLatestAsync(doctorId);
-        return subscription == null ? null : _mapper.Map<SubscriptionModel>(subscription);
+        if (subscription == null) return null;
+
+        var model = _mapper.Map<SubscriptionModel>(subscription);
+        if (subscription.RequestedPlan is { } requested)
+        {
+            var plan = await GetPlanAsync(requested);
+            model.RequestedPlanName = plan.Name;
+            model.RequestedPlanNameAr = plan.NameAr;
+        }
+        return model;
     }
 
     public async Task<IEnumerable<SubscriptionPlanModel>> GetPlansAsync()
     {
         var plans = await _planRepo.ListAsync(p => p.IsActive && p.Id != (int)SubscriptionPlan.Trial);
-        return _mapper.Map<IEnumerable<SubscriptionPlanModel>>(plans.OrderBy(p => p.SortOrder));
+        return _mapper.Map<IEnumerable<SubscriptionPlanModel>>(plans.OrderBy(p => p.Price).ThenBy(p => p.SortOrder));
     }
 
     public async Task<int> GetTrialDaysAsync() =>
@@ -68,12 +80,8 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
 
     public async Task EnsureCanPayAsync(int doctorId, PaymentRequestModel request)
     {
-        var plan = (int)request.Plan!.Value;
-        var info = await _planRepo.FirstOrDefaultAsync(p => p.Id == plan && p.IsActive);
-        if (request.Plan == SubscriptionPlan.Trial || !Enum.IsDefined(request.BillingCycle!.Value) || info == null)
-            throw new BusinessValidationException("Choose a paid plan and a billing cycle.", "PLAN.INVALID_CHOICE");
-        if (request.BillingCycle == BillingCycle.Annual && info.PriceAnnual == null)
-            throw new BusinessValidationException("This plan has no yearly price yet.", "PLAN.NO_ANNUAL_PRICE");
+        if (request.Plan == (int)SubscriptionPlan.Trial || !await _planRepo.AnyAsync(p => p.Id == request.Plan && p.IsActive))
+            throw new BusinessValidationException("Choose a paid plan.", "PLAN.INVALID_CHOICE");
         if (GetPaymentAccounts().All(account => account.Method != request.PaymentMethod))
             throw new BusinessValidationException("This payment method isn't set up.", "PLAN.METHOD_NOT_AVAILABLE");
 
@@ -91,8 +99,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
                 ?? throw new NotFoundException($"No subscription found for doctor {doctorId}.");
 
             subscription.ReceiptImageUrl = receiptPath;
-            subscription.RequestedPlan = (int)request.Plan!.Value;
-            subscription.RequestedBillingCycle = (int)request.BillingCycle!.Value;
+            subscription.RequestedPlan = request.Plan;
             subscription.PaymentMethod = request.PaymentMethod;
             subscription.ReceiptRejectedAt = null;
             subscription.Status = (int)SubscriptionStatus.PendingReview;
@@ -125,7 +132,6 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         {
             FkDoctorId = doctorId,
             Plan = (int)SubscriptionPlan.Trial,
-            BillingCycle = (int)BillingCycle.Monthly,
             Status = (int)SubscriptionStatus.Trial,
             ActivatedAt = now,
             ExpiresAt = now.AddDays(await GetTrialDaysAsync())
@@ -152,14 +158,20 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
 
         return new PlanLimitsUsageModel
         {
-            Plan = (SubscriptionPlan)subscription.Plan,
+            Plan = plan.Id,
+            PlanName = plan.Name,
+            PlanNameAr = plan.NameAr,
+            Price = plan.Price,
+            DurationValue = plan.DurationValue,
+            DurationUnit = (PlanDurationUnit?)plan.DurationUnit,
             Status = (SubscriptionStatus)subscription.Status,
             ExpiresAt = subscription.ExpiresAt,
             IsExpired = IsExpired(subscription),
             Branches = await UsageAsync(PlanLimitType.Branches),
             Assistants = await UsageAsync(PlanLimitType.Assistants),
             Patients = await UsageAsync(PlanLimitType.Patients),
-            WhatsAppMessages = await UsageAsync(PlanLimitType.WhatsAppMessages)
+            WhatsAppMessages = await UsageAsync(PlanLimitType.WhatsAppMessages),
+            Automations = await UsageAsync(PlanLimitType.Automations)
         };
     }
 
@@ -183,6 +195,7 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
         PlanLimitType.Assistants => plan.AssistantsLimit,
         PlanLimitType.Patients => plan.PatientsLimit,
         PlanLimitType.WhatsAppMessages => plan.WhatsAppMessagesLimit,
+        PlanLimitType.Automations => plan.AutomationsLimit,
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 
@@ -196,6 +209,8 @@ public class SubscriptionService : GenericService<Core.Entities.Subscription, Su
             PlanLimitType.Patients => _patientRepo.CountAsync(p => p.FkDoctorId == doctorId),
             // Only messages that really went out count
             PlanLimitType.WhatsAppMessages => _waMessageRepo.CountAsync(m => m.FkDoctorId == doctorId && m.SentAt >= monthStart),
+            // A rule that is off doesn't count
+            PlanLimitType.Automations => _ruleRepo.CountAsync(r => r.FkDoctorId == doctorId && r.ActiveSince != null),
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }

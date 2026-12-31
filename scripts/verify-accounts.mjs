@@ -118,7 +118,7 @@ check('and changes nothing', (await charge(B, { patientId })).status === 404 && 
 // ── The assistant ──
 const admin = (await call('POST', 'auth/login-admin', null, { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD })).data.token;
 const subscriptions = (await call('POST', 'admin/subscriptions/GetWithPaging', admin, { pageNumber: 1, pageSize: 50 })).data.list;
-const activated = await call('POST', `admin/subscriptions/${subscriptions.find((s) => s.doctorEmail === emailA)?.id}/activate`, admin, { plan: 2, billingCycle: 0 });
+const activated = await call('POST', `admin/subscriptions/${subscriptions.find((s) => s.doctorEmail === emailA)?.id}/activate`, admin, { plan: 2 });
 check('the paid plan is on, so an assistant can be added', activated.status === 200, activated);
 
 const email = `helper-${run}@example.com`;
