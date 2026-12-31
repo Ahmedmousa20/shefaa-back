@@ -1,3 +1,5 @@
+using Sehatak.Application.Constants;
+using Sehatak.Application.Modules.Subscription;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
@@ -10,9 +12,11 @@ namespace Sehatak.Application.Modules.Automation;
 public class AutomationRuleService(
     IAutomationRuleRepository repository,
     IGenericRepository<DoctorSetting> settings,
+    ISubscriptionService subscriptions,
     IUnitOfWork unitOfWork) : IAutomationRuleService
 {
-    private const int MaxRules = 20;
+    // On and off together. The plan limits the rules that are on.
+    public const int MaxRules = 100;
     private const int MinMinutesBefore = 15;
     public const int MaxDaysBefore = 30;
 
@@ -33,6 +37,7 @@ public class AutomationRuleService(
         {
             if (await repository.CountAsync(r => r.FkDoctorId == doctorId) >= MaxRules)
                 throw new BusinessValidationException($"A clinic can have {MaxRules} rules at most.", "AUTOMATION.TOO_MANY");
+            if (model.IsActive) await subscriptions.EnsureWithinLimitAsync(doctorId, PlanLimitType.Automations);
             await FillAsync(rule, model);
             await repository.AddAsync(rule);
             return await repository.SaveChangesAsync();
@@ -47,7 +52,7 @@ public class AutomationRuleService(
             var rule = await GetEntityAsync(doctorId, model.Id);
             // Bookings from before a new event or type was chosen get no message, as with a new rule
             if (rule.ActiveSince != null && (rule.Trigger != (int)model.Trigger || rule.VisitType != (int)model.VisitType)) rule.ActiveSince = DateTime.UtcNow;
-            SetActive(rule, model.IsActive);
+            await SetActiveAsync(rule, model.IsActive);
             await FillAsync(rule, model);
             return await repository.SaveChangesAsync();
         }, Lock);
@@ -56,8 +61,11 @@ public class AutomationRuleService(
 
     public async Task<AutomationRuleModel> SetActiveAsync(int doctorId, int id, bool isActive)
     {
-        SetActive(await GetEntityAsync(doctorId, id), isActive);
-        await repository.SaveChangesAsync();
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await SetActiveAsync(await GetEntityAsync(doctorId, id), isActive);
+            return await repository.SaveChangesAsync();
+        }, Lock);
         return await GetModelAsync(doctorId, id);
     }
 
@@ -82,10 +90,14 @@ public class AutomationRuleService(
         {
             if (await HasDefaultsAsync(doctorId, set)) return 0;
 
+            var usage = (await subscriptions.GetPlanLimitsUsageAsync(doctorId))?.Automations;
+            var limit = usage?.Limit ?? int.MaxValue;
+            var used = usage?.Used ?? 0;
             foreach (var item in set.Rules)
             {
-                // On from the start, so the first booking of a new clinic isn't missed
-                var rule = new AutomationRule { FkDoctorId = doctorId, ActiveSince = DateTime.UnixEpoch };
+                // On from the start, so the first booking of a new clinic isn't missed. What the plan has no room for is added off.
+                var rule = new AutomationRule { FkDoctorId = doctorId, ActiveSince = used < limit ? DateTime.UnixEpoch : null };
+                used++;
                 await FillAsync(rule, new AutomationRuleModel
                 {
                     Name = item.Name, VisitType = set.VisitType, Trigger = item.Trigger, Body = item.Body,
@@ -110,10 +122,18 @@ public class AutomationRuleService(
 
     private async Task<AutomationRuleModel> GetModelAsync(int doctorId, int id) => (await GetAsync(doctorId)).Single(r => r.Id == id);
 
-    private static void SetActive(AutomationRule rule, bool isActive)
+    /// <summary>A rule that is already on stays on, even above a limit that was lowered.</summary>
+    private async Task SetActiveAsync(AutomationRule rule, bool isActive)
     {
-        if (isActive) rule.ActiveSince ??= DateTime.UtcNow;
-        else rule.ActiveSince = null;
+        if (!isActive)
+        {
+            rule.ActiveSince = null;
+            return;
+        }
+        if (rule.ActiveSince != null) return;
+
+        await subscriptions.EnsureWithinLimitAsync(rule.FkDoctorId, PlanLimitType.Automations);
+        rule.ActiveSince = DateTime.UtcNow;
     }
 
     private async Task FillAsync(AutomationRule rule, AutomationRuleModel model)

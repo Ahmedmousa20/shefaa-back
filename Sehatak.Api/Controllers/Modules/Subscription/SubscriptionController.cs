@@ -40,6 +40,11 @@ public class SubscriptionController : GenericBaseController<Core.Entities.Subscr
         return Ok(ApiResponse<IEnumerable<SubscriptionPlanModel>>.Success(result));
     }
 
+    /// <summary>How many days a new doctor tries the platform for free. The public pages show it.</summary>
+    [HttpGet("trial-days")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetTrialDays() => Ok(ApiResponse<int>.Success(await _subscriptionService.GetTrialDaysAsync()));
+
     [HttpGet("payment-accounts")]
     public IActionResult GetPaymentAccounts() =>
         Ok(ApiResponse<IReadOnlyList<PaymentAccountModel>>.Success(_subscriptionService.GetPaymentAccounts()));

@@ -14,7 +14,7 @@ if (!base) throw new Error('Usage: node scripts/verify-access.mjs <api url>');
 const PUBLIC = [
   'POST api/auth/register', 'POST api/auth/login', 'POST api/auth/login-assistant', 'POST api/auth/login-admin',
   'POST api/auth/refresh', 'POST api/auth/logout', 'GET api/auth/check-slug/1',
-  'GET api/cities', 'GET api/governorates', 'GET api/specialties', 'GET api/subscriptions/plans',
+  'GET api/cities', 'GET api/governorates', 'GET api/specialties', 'GET api/subscriptions/plans', 'GET api/subscriptions/trial-days',
   'GET api/public/human-check', 'POST api/public/bookings', 'POST api/public/demo-requests',
   'GET api/public/doctors/1', 'GET api/public/doctors/1/slots',
   'GET api/public/patient-records/1', 'GET api/public/patient-records/1/photos', 'GET api/public/patient-records/1/documents',
@@ -83,10 +83,10 @@ const admin = (await call('POST', 'api/auth/login-admin', null, { email: process
 // Assistants need a plan that has them
 const receipt = new FormData();
 receipt.append('file', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(40).fill(0)])], { type: 'image/png' }), 'r.png');
-for (const [name, value] of Object.entries({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' })) receipt.append(name, value);
+for (const [name, value] of Object.entries({ plan: 2, paymentMethod: 'instapay' })) receipt.append(name, value);
 await fetch(`${base}/api/subscriptions/upload-receipt`, { method: 'POST', headers: { Authorization: `Bearer ${A}` }, body: receipt });
 const { id: subscriptionId } = (await call('GET', 'api/subscriptions/current', A)).data;
-await call('POST', `api/admin/subscriptions/${subscriptionId}/activate`, admin, { plan: 2, billingCycle: 0 });
+await call('POST', `api/admin/subscriptions/${subscriptionId}/activate`, admin, { plan: 2 });
 
 const assistantEmail = `access-s-${run}@example.com`;
 const added = await call('POST', 'api/assistants', A, { name: 'مساعد', email: assistantEmail, password: `Pass-${run}`, isActive: true });

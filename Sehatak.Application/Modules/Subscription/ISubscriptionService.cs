@@ -10,6 +10,9 @@ public interface ISubscriptionService : IGenericService<Core.Entities.Subscripti
     Task<SubscriptionModel?> GetCurrentSubscriptionAsync(int doctorId);
     Task<IEnumerable<SubscriptionPlanModel>> GetPlansAsync();
 
+    /// <summary>How many days a new doctor tries the platform for free.</summary>
+    Task<int> GetTrialDaysAsync();
+
     /// <summary>The accounts that are set up to receive transfers.</summary>
     IReadOnlyList<PaymentAccountModel> GetPaymentAccounts();
 

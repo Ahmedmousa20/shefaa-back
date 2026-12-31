@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Sehatak.Application.Constants;
 using Sehatak.Core.Models.SharedModels.Response;
 
 namespace Sehatak.Api.Filters;
@@ -21,10 +22,7 @@ public static class RateLimitPolicies
     /// <summary>Uploaded files, counted per clinic and day, so that one account can't fill the storage.</summary>
     public const string Upload = "upload";
 
-    private const int RequestsPerMinute = 600;
-    private const int UploadsPerDay = 300;
-
-    public static void AddPolicies(RateLimiterOptions options)
+    public static void AddPolicies(RateLimiterOptions options, LimitOptions limits)
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.OnRejected = async (context, cancellationToken) =>
@@ -38,13 +36,13 @@ public static class RateLimitPolicies
 
         // Every endpoint, on top of its own policy. Far above what one person's screens ask for.
         options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-            Window(UserOf(context.User) ?? AddressOf(context), RequestsPerMinute, TimeSpan.FromMinutes(1)));
+            Window(UserOf(context.User) ?? AddressOf(context), limits.RequestsPerMinute, TimeSpan.FromMinutes(1)));
 
-        AddPerMinute(options, Auth, 10);
-        AddPerMinute(options, PublicBooking, 10);
-        AddPerMinute(options, PublicRead, 120);
+        AddPerMinute(options, Auth, limits.SignInRequestsPerMinute);
+        AddPerMinute(options, PublicBooking, limits.BookingRequestsPerMinute);
+        AddPerMinute(options, PublicRead, limits.PublicPageRequestsPerMinute);
         options.AddPolicy(Upload, context =>
-            Window(context.User.FindFirstValue("DoctorId") ?? AddressOf(context), UploadsPerDay, TimeSpan.FromDays(1)));
+            Window(context.User.FindFirstValue("DoctorId") ?? AddressOf(context), limits.UploadsPerDay, TimeSpan.FromDays(1)));
     }
 
     // Counted per address and endpoint, so signing up doesn't use up the sign-in attempts

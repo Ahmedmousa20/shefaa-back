@@ -17,6 +17,7 @@ using Sehatak.Application.Modules.HumanCheck;
 using Sehatak.Application.Modules.Lookup;
 using Sehatak.Application.Modules.PageConfig;
 using Sehatak.Application.Modules.MedicalDocument;
+using Sehatak.Application.Constants;
 using Sehatak.Application.Modules.Patient;
 using Sehatak.Application.Modules.Portfolio;
 using Sehatak.Application.Modules.PatientLink;
@@ -64,6 +65,8 @@ public static class DependencyInjection
         // ── AutoMapper ──
         services.AddAutoMapper(typeof(MappingProfile));
 
+        services.AddSingleton(LimitOptions.From(configuration));
+
         // ── Auth ──
         services.AddSingleton<SignInGuard>();
         services.AddScoped<IAuthService, AuthService>();
@@ -105,6 +108,7 @@ public static class DependencyInjection
 
         // ── Platform administration ──
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IAdminPlanService, AdminPlanService>();
         services.AddScoped<IDemoRequestService, DemoRequestService>();
 
         // ── Unit (Service Aggregator) ──

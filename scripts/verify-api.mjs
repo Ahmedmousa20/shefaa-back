@@ -479,19 +479,19 @@ check('serves the photo', (await fetch(base + photo.data)).status === 200);
 const large = new Uint8Array(4 * 1024 * 1024 + 1); large.set(png);
 check('refuses a photo over 4 MB', (await call('PUT', 'doctors/photo', { token: A, form: upload(large, 'x.png', 'image/png') })).key === 'FILE.TOO_LARGE');
 
-check('plans come from the database', (await call('GET', 'subscriptions/plans')).data.map(p => p.priceMonthly).join() === '499,999,2499');
+check('plans come from the database', (await call('GET', 'subscriptions/plans')).data.map(p => p.price).join().includes('499,999,2499'));
 const receipt = fields => call('POST', 'subscriptions/upload-receipt', { token: A, form: upload(png, 'r.png', 'image/png', fields) });
 check('refuses a receipt without a plan', (await receipt({})).status === 400);
 for (const [name, fields, key] of [
-  ['the trial as a plan', { plan: 0, billingCycle: 0, paymentMethod: 'instapay' }, 'PLAN.INVALID_CHOICE'],
-  ['a yearly plan without a yearly price', { plan: 2, billingCycle: 1, paymentMethod: 'instapay' }, 'PLAN.NO_ANNUAL_PRICE'],
-  ['a payment method that isn’t set up', { plan: 2, billingCycle: 0, paymentMethod: 'vodafone_cash' }, 'PLAN.METHOD_NOT_AVAILABLE'],
+  ['the trial as a plan', { plan: 0, paymentMethod: 'instapay' }, 'PLAN.INVALID_CHOICE'],
+  ['a plan that doesn’t exist', { plan: 999, paymentMethod: 'instapay' }, 'PLAN.INVALID_CHOICE'],
+  ['a payment method that isn’t set up', { plan: 2, paymentMethod: 'vodafone_cash' }, 'PLAN.METHOD_NOT_AVAILABLE'],
 ]) check(`refuses ${name}`, (await receipt(fields)).key === key);
-check('refuses a receipt that isn’t an image', (await call('POST', 'subscriptions/upload-receipt', { token: A, form: upload('<b>x</b>', 'r.png', 'image/png', { plan: 2, billingCycle: 0, paymentMethod: 'instapay' }) })).key === 'FILE.INVALID_TYPE');
+check('refuses a receipt that isn’t an image', (await call('POST', 'subscriptions/upload-receipt', { token: A, form: upload('<b>x</b>', 'r.png', 'image/png', { plan: 2, paymentMethod: 'instapay' }) })).key === 'FILE.INVALID_TYPE');
 check('lists the accounts that are set up', (await call('GET', 'subscriptions/payment-accounts', { token: A })).data.map(x => x.method).join() === 'instapay');
-const paid = await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
+const paid = await receipt({ plan: 2, paymentMethod: 'instapay' });
 check('accepts a receipt for Pro', paid.status === 200, paid.json);
-check('a second receipt waits for the first', (await receipt({ plan: 1, billingCycle: 0, paymentMethod: 'instapay' })).key === 'PLAN.ALREADY_PENDING');
+check('a second receipt waits for the first', (await receipt({ plan: 1, paymentMethod: 'instapay' })).key === 'PLAN.ALREADY_PENDING');
 const usage = (await call('GET', 'subscriptions/plan-limits', { token: A })).data;
 check('the trial limits stay until the review', usage.plan === 0 && usage.branches.limit === 1, usage);
 
@@ -505,10 +505,96 @@ check('a doctor can’t open it', (await call('GET', `admin/subscriptions/${revi
 await call('POST', `admin/subscriptions/${review.id}/reject`, { token: ADMIN });
 const rejected = (await call('GET', 'subscriptions/current', { token: A })).data;
 check('the doctor learns that the receipt was rejected', rejected.status === 0 && !!rejected.receiptRejectedAt, rejected);
-await receipt({ plan: 2, billingCycle: 0, paymentMethod: 'instapay' });
+await receipt({ plan: 2, paymentMethod: 'instapay' });
 check('a new receipt clears the rejection', (await call('GET', 'subscriptions/current', { token: A })).data.receiptRejectedAt == null);
-await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2, billingCycle: 0 } });
+// ── Length of the trial ──
+const setTrial = (path, days, token = ADMIN) => call('PUT', `admin/subscriptions/${path}trial-days`, { token, body: { days } });
+const trialOfA = async () => (await call('GET', 'subscriptions/current', { token: A })).data;
+const daysOf = trial => Math.round((Date.parse(trial.expiresAt) - Date.parse(trial.activatedAt)) / 864e5);
+const defaultDays = (await call('GET', 'subscriptions/trial-days')).data;
+check('a new doctor gets the default trial', daysOf(await trialOfA()) === defaultDays, [defaultDays, await trialOfA()]);
+await setTrial(`${review.id}/`, 45);
+check('the admin makes one trial longer', daysOf(await trialOfA()) === 45 && (await call('GET', 'doctors/me', { token: A })).data.trialEndDate === (await trialOfA()).expiresAt, await trialOfA());
+await setTrial(`${review.id}/`, 10);
+check('and shorter', daysOf(await trialOfA()) === 10);
+check('a doctor can’t change it', (await setTrial(`${review.id}/`, 90, A)).status === 403 && (await setTrial('', 90, A)).status === 403);
+check('refuses a trial without a length, of 0 days, or over a year', (await Promise.all([undefined, 0, 366].map(days => setTrial('', days)))).every(r => r.status === 400));
+await setTrial('', 14);
+const later14 = await register('trial14');
+check('the default counts for new doctors only', daysOf((await call('GET', 'subscriptions/current', { token: later14.result.data.token })).data) === 14 && daysOf(await trialOfA()) === 10);
+await setTrial('', defaultDays);
+await call('POST', `admin/subscriptions/${review.id}/activate`, { token: ADMIN, body: { plan: 2 } });
+check('a paid plan has no trial to change', (await setTrial(`${review.id}/`, 45)).key === 'ADMIN.NOT_ON_TRIAL');
 check('after activation a second branch is allowed', (await call('POST', 'branches', { token: A, body: newBranch })).status === 200);
+
+// ── Plans that the admin adds and edits ──
+const plans = async () => (await call('GET', 'admin/plans', { token: ADMIN })).data;
+const savePlan = (method, body, token = ADMIN) => call(method, 'admin/plans', { token, body });
+const usageOf = async token => (await call('GET', 'subscriptions/plan-limits', { token })).data;
+const originalPlans = await plans();
+const [trialPlan, proPlan] = [0, 2].map(id => originalPlans.find(p => p.id === id));
+const planDraft = { name: `Plan ${run}`, nameAr: `باقة ${run}`, price: 750.5, durationValue: 3, durationUnit: 0, isActive: true,
+  branchesLimit: 2, assistantsLimit: 1, patientsLimit: null, whatsAppMessagesLimit: 100, automationsLimit: 2 };
+check('a doctor and a visitor can’t open or change the plans', (await call('GET', 'admin/plans', { token: A })).status === 403
+  && (await savePlan('POST', planDraft, A)).status === 403 && (await savePlan('PUT', proPlan, A)).status === 403 && (await call('PUT', 'admin/plans', { body: proPlan })).status === 401);
+for (const [name, change, key] of [
+  ['an empty name', { nameAr: ' ' }, 'PLAN.NAME_REQUIRED'], ['a free plan', { price: 0 }, 'PLAN.INVALID_PRICE'],
+  ['a length of 0', { durationValue: 0 }, 'PLAN.INVALID_DURATION'], ['11 years', { durationValue: 11, durationUnit: 2 }, 'PLAN.INVALID_DURATION'],
+  ['an unknown unit', { durationUnit: 9 }, 'PLAN.INVALID_DURATION'], ['no branches', { branchesLimit: 0 }, 'PLAN.INVALID_LIMIT'],
+  ['a limit below 0', { whatsAppMessagesLimit: -1 }, 'PLAN.INVALID_LIMIT'], ['101 automations', { automationsLimit: 101 }, 'PLAN.INVALID_LIMIT'],
+]) check(`plans: refuses ${name}`, (await savePlan('POST', { ...planDraft, ...change })).key === key);
+
+const [planOne, planTwo] = (await Promise.all([1, 2].map(n => savePlan('POST', { ...planDraft, name: `${planDraft.name} ${n}` })))).map(r => r.data);
+check('two plans that are added together get their own ids', planOne?.id > 3 && planTwo?.id > 3 && planOne.id !== planTwo.id, [planOne, planTwo]);
+check('doctors see a new plan at once', (await call('GET', 'subscriptions/plans')).data.some(p => p.id === planOne.id && p.price === 750.5 && p.durationValue === 3));
+await savePlan('PUT', { ...planTwo, isActive: false });
+check('doctors don’t see a hidden plan', !(await call('GET', 'subscriptions/plans')).data.some(p => p.id === planTwo.id));
+check('and can’t pay for it', (await receipt({ plan: planTwo.id, paymentMethod: 'instapay' })).key === 'PLAN.INVALID_CHOICE');
+
+await savePlan('PUT', { ...proPlan, branchesLimit: 1, whatsAppMessagesLimit: 7 });
+const lowered = await usageOf(A);
+check('an edit counts at once for a doctor on the plan', lowered.branches.limit === 1 && lowered.whatsAppMessages.limit === 7, lowered);
+check('a lowered limit keeps what the doctor has', lowered.branches.used === 2 && (await call('GET', 'branches', { token: A })).data.filter(x => x.isActive).length === 2, lowered);
+check('and stops adding more', (await call('POST', 'branches', { token: A, body: newBranch })).key === 'PLAN.LIMIT_REACHED');
+await savePlan('PUT', { ...proPlan, branchesLimit: null });
+check('no limit means no limit', (await usageOf(A)).branches.limit == null);
+await savePlan('PUT', proPlan);
+
+// A new doctor starts with 9 rules
+await savePlan('PUT', { ...trialPlan, automationsLimit: 4 });
+const ruled = (await register('rules')).result.data.token;
+const rules = async () => (await call('GET', 'automation-rules', { token: ruled })).data;
+const turn = (id, isActive) => call('PUT', `automation-rules/${id}/active`, { token: ruled, body: { isActive } });
+const firstRules = await rules();
+const [on, off] = [true, false].map(state => firstRules.filter(r => r.isActive === state));
+check('a new doctor gets the starting rules, and only what the plan allows is on', firstRules.length === 9 && on.length === 4, firstRules.map(r => r.isActive));
+check('another rule can’t be turned on', (await turn(off[0].id, true)).key === 'PLAN.LIMIT_REACHED');
+const newRule = isActive => call('POST', 'automation-rules', { token: ruled, body: { name: 'قاعدة', visitType: 0, trigger: 3, body: 'أهلاً {patient}\nشكرًا لزيارتك.', isActive } });
+check('or added on, but it can be added off', (await newRule(true)).key === 'PLAN.LIMIT_REACHED' && (await newRule(false)).status === 200);
+await turn(on[0].id, false);
+const together = await Promise.all(off.slice(0, 3).map(r => turn(r.id, true)));
+check('one free place goes to one of 3 simultaneous requests', together.filter(r => r.status === 200).length === 1, together.map(r => r.key));
+await savePlan('PUT', { ...trialPlan, automationsLimit: 1 });
+const kept = (await rules()).find(r => r.isActive);
+check('rules above a lowered limit stay on and can be edited', (await usageOf(ruled)).automations.used === 4
+  && (await call('PUT', 'automation-rules', { token: ruled, body: { ...kept, name: 'اسم جديد' } })).data?.isActive === true);
+await savePlan('PUT', trialPlan);
+
+const subscriptionOf = async token => (await call('GET', 'subscriptions/current', { token })).data;
+const { id: ruledId } = await subscriptionOf(ruled);
+const activate = plan => call('POST', `admin/subscriptions/${ruledId}/activate`, { token: ADMIN, body: { plan } });
+const lengthOf = s => Math.round((Date.parse(s.expiresAt) - Date.now()) / 864e5);
+check('refuses to activate the trial or an unknown plan', (await activate(0)).key === 'PLAN.INVALID_CHOICE' && (await activate(999)).key === 'PLAN.INVALID_CHOICE');
+await activate(planOne.id);
+const threeWeeks = await subscriptionOf(ruled);
+check('a plan of 3 weeks ends after 21 days', threeWeeks.plan === planOne.id && lengthOf(threeWeeks) === 21, threeWeeks);
+await savePlan('PUT', { ...planOne, durationValue: 1 });
+check('a new length doesn’t move the end of a running subscription', (await subscriptionOf(ruled)).expiresAt === threeWeeks.expiresAt);
+await activate(planOne.id);
+check('a renewal takes the new length after the time left', lengthOf(await subscriptionOf(ruled)) === 28);
+check('the admin sees how many doctors are on a plan', (await plans()).find(p => p.id === planOne.id).doctorsCount === 1);
+await savePlan('PUT', { ...planOne, isActive: false });
+check('the plans are back as they were', JSON.stringify((await plans()).filter(p => p.id < 4).map(({ doctorsCount, ...p }) => p)) === JSON.stringify(originalPlans.filter(p => p.id < 4).map(({ doctorsCount, ...p }) => p)));
 
 // ── Drug list ──
 const importDrugs = (csv, token = ADMIN) => {

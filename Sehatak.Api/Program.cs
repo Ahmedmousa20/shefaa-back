@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Sehatak.Api.Filters;
 using Sehatak.Api.Middlewares;
+using Sehatak.Application.Constants;
 using Sehatak.Application.DependencyInjection;
 using Sehatak.Application.Modules.Files;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -120,7 +121,7 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // ── Rate limiting ──
-builder.Services.AddRateLimiter(RateLimitPolicies.AddPolicies);
+builder.Services.AddRateLimiter(options => RateLimitPolicies.AddPolicies(options, LimitOptions.From(builder.Configuration)));
 
 // Lists and pages come back much smaller. No secret is sent next to text from a visitor, so it is safe over HTTPS.
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);

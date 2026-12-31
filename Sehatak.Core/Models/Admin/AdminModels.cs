@@ -30,22 +30,36 @@ public class AdminSubscriptionModel
     public int FkDoctorId { get; set; }
     public string DoctorName { get; set; } = string.Empty;
     public string DoctorEmail { get; set; } = string.Empty;
-    public SubscriptionPlan Plan { get; set; }
-    public BillingCycle BillingCycle { get; set; }
+    public int Plan { get; set; }
     public SubscriptionStatus Status { get; set; }
     public bool HasReceipt { get; set; }
-    public SubscriptionPlan? RequestedPlan { get; set; }
-    public BillingCycle? RequestedBillingCycle { get; set; }
+    public int? RequestedPlan { get; set; }
     public string? PaymentMethod { get; set; }
     public DateTime? ActivatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
 }
 
+/// <summary>A plan as the admin sees and saves it.</summary>
+public class AdminPlanModel : SubscriptionPlanModel
+{
+    /// <summary>Only for the trial.</summary>
+    public int? TrialDays { get; set; }
+
+    /// <summary>False hides the plan from doctors. The doctors who are on it keep it.</summary>
+    public bool IsActive { get; set; } = true;
+
+    // Computed
+    public int DoctorsCount { get; set; }
+}
+
 public class ActivateSubscriptionModel
 {
     [Required]
-    public SubscriptionPlan? Plan { get; set; }
+    public int? Plan { get; set; }
+}
 
-    [Required]
-    public BillingCycle? BillingCycle { get; set; }
+public class TrialDaysModel
+{
+    [Required, Range(1, 365)]
+    public int? Days { get; set; }
 }

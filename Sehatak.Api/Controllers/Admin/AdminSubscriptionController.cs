@@ -38,6 +38,21 @@ public class AdminSubscriptionController : ControllerBase
         return Ok(ApiResponse<bool>.Success(true));
     }
 
+    [HttpPut("{id}/trial-days")]
+    public async Task<IActionResult> SetTrialDays(int id, [FromBody] TrialDaysModel model)
+    {
+        await _adminService.SetTrialDaysAsync(id, model.Days!.Value);
+        return Ok(ApiResponse<bool>.Success(true));
+    }
+
+    /// <summary>For the doctors who sign up from now on.</summary>
+    [HttpPut("trial-days")]
+    public async Task<IActionResult> SetDefaultTrialDays([FromBody] TrialDaysModel model)
+    {
+        await _adminService.SetDefaultTrialDaysAsync(model.Days!.Value);
+        return Ok(ApiResponse<bool>.Success(true));
+    }
+
     [HttpPost("{id}/reject")]
     public async Task<IActionResult> Reject(int id)
     {

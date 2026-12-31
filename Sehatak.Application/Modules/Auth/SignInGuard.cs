@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Sehatak.Application.Constants;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
 
@@ -9,20 +10,21 @@ namespace Sehatak.Application.Modules.Auth;
 /// many addresses. Emails without an account are counted the same way, so the answer doesn't tell which ones exist.
 /// Devices that are already signed in stay signed in.
 /// </summary>
-public sealed class SignInGuard : IDisposable
+public sealed class SignInGuard(LimitOptions limits) : IDisposable
 {
-    private const int Attempts = 10;
-    private static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
-
     private readonly PartitionedRateLimiter<string> _limiter = PartitionedRateLimiter.Create<string, string>(account =>
-        RateLimitPartition.GetFixedWindowLimiter(account, _ => new FixedWindowRateLimiterOptions { PermitLimit = Attempts, Window = Window }));
+        RateLimitPartition.GetFixedWindowLimiter(account, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = limits.SignInAttempts,
+            Window = TimeSpan.FromMinutes(limits.SignInWindowMinutes)
+        }));
 
     /// <summary>Counts an attempt, or throws when the account had too many.</summary>
     public void CountAttempt(UserRole role, string email)
     {
         using var lease = _limiter.AttemptAcquire($"{role}:{email.Trim().ToLowerInvariant()}");
         if (!lease.IsAcquired)
-            throw new CustomException("Too many attempts on this account. Try again in 15 minutes.", 429, "AUTH.ACCOUNT_LOCKED");
+            throw new CustomException($"Too many attempts on this account. Try again in {limits.SignInWindowMinutes} minutes.", 429, "AUTH.ACCOUNT_LOCKED");
     }
 
     public void Dispose() => _limiter.Dispose();

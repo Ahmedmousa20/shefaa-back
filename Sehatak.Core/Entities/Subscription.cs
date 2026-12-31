@@ -11,8 +11,9 @@ public class Subscription : TransactionEntityBase
     public int FkDoctorId { get; set; }
 
     [Column("plan")]
-    public int Plan { get; set; } // 0=Starter, 1=Pro, 2=Clinic
+    public int Plan { get; set; } // The id of a row in lookup.subscription_plans. 0=Trial
 
+    /// <summary>Not used since every plan has its own length, like RequestedBillingCycle. The columns stay until their removal is agreed.</summary>
     [Column("billing_cycle")]
     public int BillingCycle { get; set; } // 0=Monthly, 1=Annual
 

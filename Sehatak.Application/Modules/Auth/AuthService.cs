@@ -12,6 +12,7 @@ using Sehatak.Core.Common;
 using Sehatak.Core.Entities;
 using Sehatak.Core.Enums;
 using Sehatak.Core.Exceptions;
+using Sehatak.Application.Constants;
 using Sehatak.Core.Models;
 using Sehatak.Core.Models.Auth;
 using Sehatak.Core.Models.SharedModels.Response;
@@ -26,8 +27,6 @@ using Assistant = Sehatak.Core.Entities.Assistant;
 
 public class AuthService : IAuthService
 {
-    private const int RefreshTokenDays = 30;
-
     private readonly IGenericRepository<Doctor> _doctorRepo;
     private readonly IGenericRepository<Branch> _branchRepo;
     private readonly IGenericRepository<WorkingDay> _workingDayRepo;
@@ -41,6 +40,7 @@ public class AuthService : IAuthService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _configuration;
     private readonly SignInGuard _signInGuard;
+    private readonly LimitOptions _limits;
 
     public AuthService(
         IGenericRepository<Doctor> doctorRepo,
@@ -55,7 +55,8 @@ public class AuthService : IAuthService
         IGenericRepository<Core.Entities.Lookup.City> cityRepo,
         IUnitOfWork unitOfWork,
         IConfiguration configuration,
-        SignInGuard signInGuard)
+        SignInGuard signInGuard,
+        LimitOptions limits)
     {
         _doctorRepo = doctorRepo;
         _branchRepo = branchRepo;
@@ -70,6 +71,7 @@ public class AuthService : IAuthService
         _unitOfWork = unitOfWork;
         _configuration = configuration;
         _signInGuard = signInGuard;
+        _limits = limits;
     }
 
     public async Task<ApiResponse<TokenModel>> RegisterAsync(RegisterModel model)
@@ -336,7 +338,7 @@ public class AuthService : IAuthService
             FkDoctorId = doctor.Id,
             FkAssistantId = assistant?.Id,
             TokenHash = Hash(token.RefreshToken),
-            ExpiresAt = DateTime.UtcNow.AddDays(RefreshTokenDays)
+            ExpiresAt = DateTime.UtcNow.AddDays(_limits.StaySignedInDays)
         });
         await _refreshTokenRepo.SaveChangesAsync();
 
