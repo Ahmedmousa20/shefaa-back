@@ -71,8 +71,8 @@ const cities = await together(640, () => call('GET', 'api/cities', { address: '1
 check('one address gets 600 requests a minute on an endpoint without its own limit', count(cities, 200) === 600 && count(cities, 429) === 40, count(cities, 429));
 const png = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
 const upload = () => { const form = new FormData(); form.append('file', new Blob([png]), 'a.png'); return call('POST', 'api/medical-documents/files', { token, form }); };
-const uploads = await together(205, upload);
-check('a clinic uploads 200 files a day', count(uploads, 200) === 200 && uploads.filter(r => r.key === 'FILE.DAILY_LIMIT').length === 5, uploads.map(r => r.status).slice(195));
+const uploads = await together(305, upload);
+check('a clinic uploads 300 files a day', count(uploads, 200) === 300 && uploads.filter(r => r.key === 'FILE.DAILY_LIMIT').length === 5, uploads.map(r => r.status).slice(295));
 const big = new FormData();
 big.append('file', new Blob([new Uint8Array(13 * 1024 * 1024)]), 'a.png');
 const tooBig = await call('PUT', 'api/doctors/photo', { token, form: big }).catch(() => ({ status: 'closed' }));

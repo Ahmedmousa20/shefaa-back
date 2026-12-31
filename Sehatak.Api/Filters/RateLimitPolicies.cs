@@ -22,7 +22,7 @@ public static class RateLimitPolicies
     public const string Upload = "upload";
 
     private const int RequestsPerMinute = 600;
-    private const int UploadsPerDay = 200;
+    private const int UploadsPerDay = 300;
 
     public static void AddPolicies(RateLimiterOptions options)
     {
