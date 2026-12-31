@@ -122,6 +122,9 @@ builder.Services.AddAuthorization();
 // ── Rate limiting ──
 builder.Services.AddRateLimiter(RateLimitPolicies.AddPolicies);
 
+// Lists and pages come back much smaller. No secret is sent next to text from a visitor, so it is safe over HTTPS.
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+
 // ── CORS ──
 builder.Services.AddCors(options =>
 {
@@ -185,6 +188,7 @@ app.Use((context, next) =>
     return next();
 });
 
+app.UseResponseCompression();
 app.UseCors("AllowFrontend");
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
 app.UseHttpsRedirection();

@@ -4,6 +4,7 @@ using Sehatak.Application.Modules.Files;
 using Sehatak.Application.Modules.SharedRecord;
 using Sehatak.Core.Exceptions;
 using Sehatak.Core.Models.Public;
+using Sehatak.Core.Models;
 using Sehatak.Infrastructure.Repository;
 
 namespace Sehatak.Application.Modules.PatientLink;
@@ -48,16 +49,19 @@ public class PatientLinkService(
         if (people.Count == 0) throw new NotFoundException("Record", "link");
 
         var record = new PublicPatientRecordModel { PatientName = people[0].Name };
+        var patientIds = people.Select(p => p.Id).ToList();
+        var visits = (await records.GetVisitsAsync(patientIds)).ToLookup(v => v.FkDoctorId);
+        var documents = (await records.GetDocumentsAsync(patientIds)).ToLookup(d => d.FkDoctorId);
         foreach (var ofDoctor in people.GroupBy(p => p.FkDoctorId))
         {
-            var patientIds = ofDoctor.Select(p => p.Id).ToList();
+            var specialty = ofDoctor.First().Doctor!.Specialty!;
             record.Doctors.Add(new PublicRecordDoctorModel
             {
                 Id = ofDoctor.Key,
                 Name = ofDoctor.First().Doctor!.DisplayName,
-                Specialty = await records.GetSpecialtyAsync(ofDoctor.Key),
-                Visits = await records.GetVisitsAsync(patientIds),
-                Documents = await records.GetDocumentsAsync(patientIds)
+                Specialty = new SpecialtyNameModel { Id = specialty.Id, Name = specialty.Name, NameAr = specialty.NameAr },
+                Visits = visits[ofDoctor.Key].ToList(),
+                Documents = documents[ofDoctor.Key].ToList()
             });
         }
 

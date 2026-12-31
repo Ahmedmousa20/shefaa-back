@@ -157,6 +157,12 @@ namespace Sehatak.Infrastructure.Migrations.Tables
                     b.HasIndex("FkDoctorId", "AppointmentDate")
                         .HasDatabaseName("ix_appointments_fk_doctor_id_appointment_date");
 
+                    b.HasIndex("FkDoctorId", "CreationDate")
+                        .HasDatabaseName("ix_appointments_fk_doctor_id_creation_date");
+
+                    b.HasIndex("FkDoctorId", "FeePaidOn")
+                        .HasDatabaseName("ix_appointments_fk_doctor_id_fee_paid_on");
+
                     b.HasIndex("FkBranchId", "AppointmentDate", "TimeSlot")
                         .IsUnique()
                         .HasDatabaseName("ux_appointments_reserved_slot")
